@@ -237,7 +237,7 @@ async function flush(name){
   finally{S.inflight[name]=false}
 }
 /* ================= conta Azimute (Supabase) ================= */
-// Preencher com o projeto Supabase do Christian (endereço e chave pública "anon"). Vazio = sem login.
+// Preencher com o projeto Supabase (endereço e chave pública "anon"). Vazio = sem login.
 const SUPA={url:"https://knljnogadinuauqcpeiq.supabase.co",key:"sb_publishable_ocxyOXhLSa4MdV8yx39gTg_SJh1dFRS"};
 const SK=LSK+"-sess";
 const supaOn=()=>!!(SUPA.url&&SUPA.key);

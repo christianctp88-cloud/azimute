@@ -242,6 +242,7 @@ const SUPA={url:"https://knljnogadinuauqcpeiq.supabase.co",key:"sb_publishable_o
 const SK=LSK+"-sess";
 const supaOn=()=>!!(SUPA.url&&SUPA.key);
 const supaSess=()=>lsGet(SK);
+const lgErr=x=>{const m=(x&&x.message)||"";return /fetch|network|Load failed/i.test(m)?"Sem conexão com o servidor. Confira a internet e tente de novo.":/rate limit/i.test(m)?"O servidor limitou os e-mails de confirmação por agora (limite por hora). Espere um pouco ou use Entrar se já confirmou.":/not confirmed/i.test(m)?"E-mail ainda não confirmado. Abra o e-mail do Supabase e toque no link (a página pode dar erro; tudo bem). Depois toque em Entrar.":/Invalid login/i.test(m)?"E-mail ou senha incorretos (ou conta ainda não criada).":/already registered/i.test(m)?"Esse e-mail já tem conta. Toque em Entrar.":"Erro do servidor: "+m};
 async function supaAuth(path,body){
   const r=await fetch(SUPA.url+"/auth/v1/"+path,{method:"POST",headers:{apikey:SUPA.key,"Content-Type":"application/json"},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error_description||j.msg||j.message||("Erro "+r.status));return j;
@@ -430,7 +431,7 @@ function vHoje(){
     const units=[...d0.done,...d0.units];
     const tUnits=units.filter(u=>u.kind==="t"),sUnits=units.filter(u=>u.kind==="s");
     const subs=[...new Set(units.map(u=>u.s))];
-    const item=(u,blk)=>{const t=TOP[u.id],done=!!P(u.id).first;const mh=blk==="dout"?matHtml(u.id,"aula"):"";const links=blk==="lei"?lawLinks(t).map(l=>'<a href="'+esc(l[1])+'" target="_blank" rel="noopener" class="small">'+esc(l[0])+'</a>').join(" · "):(mh?mh+(done?'':' <button class="btn sm" data-act="okVi" data-id="'+esc(u.id)+'">ok, já vi</button>'):'<span class="small muted">'+esc(DOUT[t.s]||"")+'</span>');
+    const item=(u,blk)=>{const t=TOP[u.id],done=!!P(u.id).first;const mh=blk==="dout"?matHtml(u.id):"";const links=blk==="lei"?lawLinks(t).map(l=>'<a href="'+esc(l[1])+'" target="_blank" rel="noopener" class="small">'+esc(l[0])+'</a>').join(" · "):(mh?mh+(done?'':' <button class="btn sm" data-act="okVi" data-id="'+esc(u.id)+'">ok, já vi</button>'):'<span class="small muted">Caderno deste tópico ainda em preparo. Use: '+esc(DOUT[t.s]||"seu material")+'</span>');
       return '<div class="item'+(done?" done":"")+'"><input type="checkbox" class="ck" data-act="study" data-id="'+esc(u.id)+'" '+(done?"checked":"")+' aria-label="Marcar como estudado"><div class="grow"><div class="sj" style="color:var(--'+blk+')">'+esc(subName(t.s))+(u.sess?' · S'+u.sess:'')+'</div><div class="t">'+esc(t.n+" "+t.t)+'</div><div class="row" style="gap:8px;margin-top:2px">'+links+(blk==="dout"&&!done?'<button class="btn sm ghost" data-act="half" data-id="'+esc(u.id)+'" title="Parte 1 feita">'+(P(u.id).part?'½ feito ✓':'½')+'</button>':'')+'</div></div></div>'};
     const blockHead=(cls,tag,min,sub)=>'<header><span class="tag">'+tag+'</span><span class="min num">'+hm(min)+'</span><button class="btn sm" data-act="startTimer" data-b="'+cls+'" data-s="'+esc(sub||"")+'" aria-label="Iniciar cronômetro">▶</button></header>';
     const revs=dl.filter(x=>x.late>=0);
@@ -691,7 +692,7 @@ function vConfig(){
   return h;
 }
 function vLogin(){
-  return '<div class="stack" style="max-width:420px;margin:24px auto"><section class="card stack"><h2 style="margin:0">Entrar no Azimute</h2><p class="small muted" style="margin:0">Com a conta, seu progresso fica igual no celular e no site.</p><div class="form"><label class="f wide">E-mail<input type="email" id="lgE" autocomplete="email" value="'+esc((supaSess()||{}).email||"")+'"></label><label class="f wide">Senha<input type="password" id="lgP" autocomplete="current-password"></label></div><div class="row"><button class="btn pri" data-act="login">Entrar</button><button class="btn" data-act="signup">Criar conta</button><button class="btn ghost sm" data-act="forgot">Esqueci a senha</button></div><button class="btn ghost sm" data-act="noAcct">Continuar sem conta (dados só neste aparelho)</button></section></div>';
+  return '<div class="stack" style="max-width:420px;margin:24px auto"><section class="card stack"><h2 style="margin:0">Entrar no Azimute</h2><p class="small muted" style="margin:0">Com a conta, seu progresso fica igual no celular e no site.</p><div class="form"><label class="f wide">E-mail<input type="email" id="lgE" autocomplete="email" value="'+esc((supaSess()||{}).email||"")+'"></label><label class="f wide">Senha<input type="password" id="lgP" autocomplete="current-password"></label></div><div class="row"><button class="btn pri" data-act="login">Entrar</button><button class="btn" data-act="signup">Criar conta</button><button class="btn ghost sm" data-act="forgot">Esqueci a senha</button></div><button class="btn ghost sm" data-act="noAcct">Continuar sem conta (dados só neste aparelho)</button>'+(S.lgMsg?'<div class="banner" style="margin:0">'+esc(S.lgMsg)+'</div>':'')+'</section></div>';
 }
 function acctCard(){
   if(!supaOn())return "";const x=supaSess();
@@ -724,8 +725,8 @@ function studyToggle(id,on){
   if(on){const p=P(id);if(!p.first)setP(id,{first:today()})}else setP(id,{first:undefined,rev:undefined});
 }
 const ACT={
-  login:async()=>{const e=$("#lgE").value.trim(),pw=$("#lgP").value;if(!e||!pw){toast("Informe e-mail e senha.");return}try{supaKeep(await supaAuth("token?grant_type=password",{email:e,password:pw}));lsSet(LSK+"-semconta",null);S.dbState="loading";toast("Conectado. Sincronizando…");connectDb()}catch(x){toast("Não entrou: "+x.message)}},
-  signup:async()=>{const e=$("#lgE").value.trim(),pw=$("#lgP").value;if(!e||pw.length<6){toast("Use um e-mail e uma senha de pelo menos 6 caracteres.");return}try{const j=await supaAuth("signup",{email:e,password:pw});if(supaKeep(j)){S.dbState="loading";toast("Conta criada. Seu progresso deste aparelho vai para a nuvem.");connectDb()}else toast("Conta criada. Confirme pelo link que chegou no seu e-mail e depois entre.")}catch(x){toast("Não criei a conta: "+x.message)}},
+  login:async()=>{const e=$("#lgE").value.trim(),pw=$("#lgP").value;if(!e||!pw){toast("Informe e-mail e senha.");return}try{supaKeep(await supaAuth("token?grant_type=password",{email:e,password:pw}));lsSet(LSK+"-semconta",null);S.dbState="loading";toast("Conectado. Sincronizando…");connectDb()}catch(x){S.lgMsg=lgErr(x);render()}},
+  signup:async()=>{const e=$("#lgE").value.trim(),pw=$("#lgP").value;if(!e||pw.length<6){toast("Use um e-mail e uma senha de pelo menos 6 caracteres.");return}try{const j=await supaAuth("signup",{email:e,password:pw});if(supaKeep(j)){S.dbState="loading";toast("Conta criada. Seu progresso deste aparelho vai para a nuvem.");connectDb()}else{S.lgMsg="Conta criada. Abra o e-mail do Supabase e toque no link de confirmação (a página pode dar erro; tudo bem). Depois volte e toque em Entrar.";render()}}catch(x){S.lgMsg=lgErr(x);render()}},
   forgot:async()=>{const e=$("#lgE").value.trim();if(!e){toast("Escreva seu e-mail primeiro.");return}try{await supaAuth("recover",{email:e});toast("Mandei um link de nova senha para "+e+".")}catch(x){toast("Não consegui: "+x.message)}},
   noAcct:()=>{lsSet(LSK+"-semconta",1);S.dbState="local";render()},
   goLogin:()=>{S.dbState="login";render()},

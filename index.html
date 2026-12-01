@@ -480,7 +480,7 @@ function vHoje(){
     h+='</section>';
   }
   // painel
-  h+=grupoCard()+weekCard();
+  h+=grupoCard()+weekCard()+chart7();
   h+='<section class="grid2">'+
     '<div class="kpi"><span class="lbl">Edital estudado (1ª passada)</span><b>'+pct(studied,total)+'%</b><span class="small muted num">'+studied+' de '+total+' tópicos</span></div>'+
     '<div class="kpi '+(atr?"bad":"ok")+'"><span class="lbl">Revisões atrasadas</span><b>'+atr+'</b><span class="small muted">hoje '+hj+' · próx. 7 dias '+n7+'</span></div>'+
@@ -593,13 +593,15 @@ function vRevisoes(){
 const BLK={lei:"Lei seca",rev:"Revisão",dout:"Doutrina",q:"Questões",novo:"Conteúdo novo",disc:"Discursiva",outro:"Outro"};
 function vRegistro(){
   const T=today(),log=allLog().slice().sort((a,b)=>(b.date+(b.ini||"")).localeCompare(a.date+(a.ini||"")));
-  let h='<div class="stack"><div class="row between"><h2>Registro diário</h2><button class="btn pri" data-act="newLog">+ Novo registro</button></div>';
+  let h='<div class="stack"><div class="row between"><h2>Controle de estudos</h2><button class="btn pri" data-act="newLog">+ Registrar estudo</button></div>';
+  const tab=S.regTab||"hist";h+='<div class="row" style="gap:6px;flex-wrap:wrap">'+[["hist","Histórico"],["est","Estatísticas"],["const","Constância"],["metas","Metas"]].map(([k,l])=>'<button class="btn sm'+(tab===k?" pri":"")+'" data-act="regTab" data-k="'+k+'">'+l+'</button>').join("")+'</div>';
+  h+=chart7();if(tab==="est")return h+vRegStats()+'</div>';if(tab==="const")return h+vRegConst()+'</div>';if(tab==="metas")return h+vRegMetas()+'</div>';
   // horas por matéria
   const wk=addD(T,-6),per={};log.forEach(e=>{const k=e.m||"_";per[k]=per[k]||{w:0,t:0};per[k].t+=+e.min||0;if(e.date>=wk)per[k].w+=+e.min||0});
   h+='<div class="tbl"><table><thead><tr><th>Matéria</th><th class="n">Últimos 7 dias</th><th class="n">Total</th></tr></thead><tbody>'+D.subjects.map(s=>'<tr><td>'+esc(s.short)+'</td><td class="n">'+hm((per[s.key]||{}).w)+'</td><td class="n">'+hm((per[s.key]||{}).t)+'</td></tr>').join("")+(per._?'<tr><td>Sem matéria</td><td class="n">'+hm(per._.w)+'</td><td class="n">'+hm(per._.t)+'</td></tr>':'')+'</tbody></table></div>';
   const byDate={};log.forEach(e=>{(byDate[e.date]=byDate[e.date]||[]).push(e)});
   h+=Object.keys(byDate).sort().reverse().slice(0,60).map(d=>{const es=byDate[d];const tot=es.reduce((a,e)=>a+(+e.min||0),0);
-    return '<section class="card"><div class="row between"><h3>'+wd(d)+', '+fdy(d)+'</h3><span class="chip acc num">'+hm(tot)+'</span></div><div class="list">'+es.map(e=>'<div class="item"><div class="grow"><div class="row" style="gap:6px"><span class="sj">'+esc(subName(e.m))+'</span>'+(e.kind?'<span class="chip">'+esc(BLK[e.kind]||e.kind)+'</span>':'')+(e.esc?'<span class="chip">'+esc((escById(e.esc)||{nome:e.esc}).nome)+'</span>':'')+(e.ini?'<span class="small muted num">'+esc(e.ini)+'–'+esc(e.fim||"")+'</span>':'')+(e.min?'<span class="small num"><b>'+hm(e.min)+'</b></span>':'')+(e.qt?'<span class="small num">'+e.qt+' questões, '+(e.qok||0)+' certas</span>':'')+'</div>'+(e.txt?'<div class="small t">'+esc(e.txt)+'</div>':'')+(e.obs?'<div class="small muted t">'+esc(e.obs)+'</div>':'')+'</div><button class="btn sm ghost" data-act="editLog" data-id="'+esc(e.id)+'">Editar</button></div>').join("")+'</div></section>'}).join("");
+    return '<section class="card"><div class="row between"><h3>'+wd(d)+', '+fdy(d)+'</h3><span class="chip acc num">'+hm(tot)+'</span></div><div class="list">'+es.map(e=>'<div class="item"><div class="grow"><div class="row" style="gap:6px"><span class="sj">'+esc(subName(e.m))+'</span>'+(e.kind?'<span class="chip">'+esc(BLK[e.kind]||e.kind)+'</span>':'')+(e.esc?'<span class="chip">'+esc((escById(e.esc)||{nome:e.esc}).nome)+'</span>':'')+(e.ini?'<span class="small muted num">'+esc(e.ini)+'–'+esc(e.fim||"")+'</span>':'')+(e.min?'<span class="small num"><b>'+hm(e.min)+'</b></span>':'')+(e.qt?'<span class="small num">'+e.qt+' questões, '+(e.qok||0)+' certas</span>':'')+(e.pg?'<span class="small num">'+e.pg+' pág.</span>':'')+'</div>'+(e.tp?'<div class="small t">📌 '+esc(topicLabel(e.tp))+'</div>':'')+(e.txt?'<div class="small t">'+esc(e.txt)+'</div>':'')+(e.obs?'<div class="small muted t">'+esc(e.obs)+'</div>':'')+'</div><button class="btn sm ghost" data-act="editLog" data-id="'+esc(e.id)+'">Editar</button></div>').join("")+'</div></section>'}).join("");
   if(!log.length)h+='<div class="card muted">Nenhum registro ainda. Use o cronômetro ou “Novo registro”.</div>';
   return h+'</div>';
 }
@@ -611,7 +613,9 @@ function logSheet(id){
     '<label class="f">Início<input type="time" id="lIni" value="'+esc(e.ini||"")+'"></label>'+
     '<label class="f">Fim<input type="time" id="lFim" value="'+esc(e.fim||"")+'"></label>'+
     '<label class="f">Minutos (se não usar início/fim)<input type="number" id="lMin" min="0" value="'+esc(e.min||"")+'"></label>'+
-    '<label class="f">Matéria<select id="lM">'+subjOptions(e.m,true)+'</select></label>'+
+    '<label class="f">Matéria<select id="lM" data-chg="lM">'+subjOptions(e.m,true)+'</select></label>'+
+    '<label class="f wide">Assunto<select id="lT">'+topicOptions(e.m,e.tp)+'</select></label>'+
+    '<label class="f">Páginas lidas<input type="number" id="lPg" min="0" value="'+esc(e.pg||"")+'"></label>'+
     '<label class="f">Bloco<select id="lK">'+Object.keys(BLK).map(k=>'<option value="'+k+'"'+(e.kind===k?" selected":"")+'>'+BLK[k]+'</option>').join("")+'</select></label>'+
     '<label class="f">Questões feitas<input type="number" id="lQ" min="0" value="'+esc(e.qt||"")+'"></label>'+
     '<label class="f">Questões certas<input type="number" id="lOk" min="0" value="'+esc(e.qok||"")+'"></label>'+
@@ -629,7 +633,7 @@ function fmtClock(ms){const s=Math.floor(ms/1000);return (s>=3600?Math.floor(s/3
 function timerSheet(){
   const t=TM(),T=today();const per={};allLog().filter(e=>e.date===T).forEach(e=>{const k=e.m||"_";per[k]=(per[k]||0)+(+e.min||0)});
   openSheet('<div class="stack"><div class="row between"><h3>Cronômetro de estudo</h3><button class="btn sm ghost" data-act="closeSheet">Fechar</button></div><div class="timerbig" id="bigClock">'+fmtClock(tElapsed())+'</div>'+
-  '<div class="form"><label class="f">Matéria<select id="tmM" data-chg="tmM">'+subjOptions(t.m,true)+'</select></label><label class="f">Bloco<select id="tmB" data-chg="tmB">'+["lei","rev","dout","q","disc","outro"].map(k=>'<option value="'+k+'"'+(t.b===k?" selected":"")+'>'+BLK[k]+'</option>').join("")+'</select></label><label class="f wide">O que está estudando (opcional)<input type="text" id="tmTxt" data-chg="tmTxt" value="'+esc(t.txt||"")+'"></label></div>'+
+  '<div class="form"><label class="f">Matéria<select id="tmM" data-chg="tmM">'+subjOptions(t.m,true)+'</select></label><label class="f wide">Assunto<select id="tmT" data-chg="tmT">'+topicOptions(t.m,t.tp)+'</select></label><label class="f">Bloco<select id="tmB" data-chg="tmB">'+["lei","rev","dout","q","disc","outro"].map(k=>'<option value="'+k+'"'+(t.b===k?" selected":"")+'>'+BLK[k]+'</option>').join("")+'</select></label><label class="f wide">O que está estudando (opcional)<input type="text" id="tmTxt" data-chg="tmTxt" value="'+esc(t.txt||"")+'"></label><label class="f">Questões feitas<input type="number" min="0" id="tmQ" data-chg="tmQ" value="'+esc(t.qt||"")+'"></label><label class="f">Questões certas<input type="number" min="0" id="tmOk" data-chg="tmOk" value="'+esc(t.qok||"")+'"></label><label class="f">Páginas lidas<input type="number" min="0" id="tmPg" data-chg="tmPg" value="'+esc(t.pg||"")+'"></label></div>'+
   '<label class="row small" style="gap:8px"><input type="checkbox" data-act="tmPomo"'+(t.pomo?" checked":"")+'> Modo pomodoro (25 min de estudo, 5 de pausa; a cada 4, pausa de 15). Só o tempo de estudo vai para o registro.</label>'+
   '<div id="pomoInfo" class="small muted">'+pomoInfo()+'</div>'+
   '<div class="row">'+(t.run?'<button class="btn" data-act="tmPause">Pausar</button>':'<button class="btn pri" data-act="tmStart">'+(t.acc?"Continuar":"Iniciar")+'</button>')+'<button class="btn" data-act="tmStop" '+(!t.run&&tElapsed()<1000?"disabled":"")+'>Parar e salvar no registro</button>'+(tElapsed()>0?'<button class="btn ghost danger" data-act="tmReset">Descartar</button>':'')+'</div>'+
@@ -807,7 +811,7 @@ function errBattery(){const L=REC("erros").filter(e=>!e.done&&(e.sem==="vermelho
 function simBuild(){const all=qzAll(),out=[];D.subjects.forEach(s=>{const pool=all.filter(q=>(TOP[q.id]||{}).s===s.key).sort(()=>Math.random()-.5);out.push(...pool.slice(0,s.q||10))});return out}
 function simStart(){const qs=simBuild();if(!qs.length){toast("Ainda não há questões suficientes.");return}const c=CFG(),min=Math.round(qs.length*(c.simMin||3));S.sim={qs,ans:{},i:0,end:Date.now()+min*60000,min};simSheet()}
 function simSheet(){const z=S.sim;if(!z)return;const left=Math.max(0,z.end-Date.now());if(!left){simFinish();return}const q=z.qs[z.i];
-  openSheet('<div class="row between"><h3 style="margin:0">Simulado</h3><span class="chip num" id="simClock">'+fmtClock(left)+'</span></div><div class="small"><b>'+esc(subName((TOP[q.id]||{}).s||""))+'</b> · questão '+(z.i+1)+' de '+z.qs.length+' · '+Object.keys(z.ans).length+' respondidas</div><div class="card">'+esc(q.e)+'</div><div class="list">'+q.alts.map((a,i)=>'<button class="btn" style="text-align:left;white-space:normal;'+(z.ans[z.i]===i?'border-color:var(--acc);font-weight:700':'')+'" data-act="simPick" data-i="'+i+'">'+(q.alts.length>2?String.fromCharCode(65+i)+') ':'')+esc(a)+'</button>').join("")+'</div><div class="row"><button class="btn" data-act="simNav" data-d="-1"'+(z.i?'':' disabled')+'>Anterior</button><button class="btn" data-act="simNav" data-d="1"'+(z.i+1<z.qs.length?'':' disabled')+'>Próxima</button><button class="btn pri" data-act="simEnd">Entregar</button></div><p class="small muted" style="margin:0">Sem gabarito durante a prova. Nota no fim, por matéria.</p>')}
+  openSheet('<div class="row between"><h3 style="margin:0">Simulado</h3><span class="chip num" id="simClock">'+fmtClock(left)+'</span></div><div class="small"><b>'+esc(subName((TOP[q.id]||{}).s||""))+'</b> · questão '+(z.i+1)+' de '+z.qs.length+' · '+Object.keys(z.ans).length+' respondidas</div><div class="card">'+esc(q.e)+'</div><div class="list">'+q.alts.map((a,i)=>'<button class="btn" style="text-align:left;white-space:normal;'+(z.ans[z.i]===i?'border-color:var(--accent);font-weight:700':'')+'" data-act="simPick" data-i="'+i+'">'+(q.alts.length>2?String.fromCharCode(65+i)+') ':'')+esc(a)+'</button>').join("")+'</div><div class="row"><button class="btn" data-act="simNav" data-d="-1"'+(z.i?'':' disabled')+'>Anterior</button><button class="btn" data-act="simNav" data-d="1"'+(z.i+1<z.qs.length?'':' disabled')+'>Próxima</button><button class="btn pri" data-act="simEnd">Entregar</button></div><p class="small muted" style="margin:0">Sem gabarito durante a prova. Nota no fim, por matéria.</p>')}
 function simFinish(){const z=S.sim;if(!z)return;S.sim=null;const by={};z.qs.forEach((q,i)=>{const s=(TOP[q.id]||{}).s||"";const b=by[s]=by[s]||{n:0,ok:0};b.n++;const ok=z.ans[i]===q.c;if(ok)b.ok++;if(z.ans[i]!==undefined){qaLog(q,ok);if(!ok){QE()[q.k]={date:today(),pick:z.ans[i],n:q.n}}}});save("qerr");
   const n=z.qs.length,ok=Object.values(by).reduce((a,b)=>a+b.ok,0),c=CFG(),nota=Math.round(ok*125/n)/10,corte=+c.corte||0;
   REC("q").push({id:uid(),date:today(),m:"",tipo:"Simulado",banca:"Azimute",tot:n,ok});save("q");
@@ -838,13 +842,69 @@ function weekCard(){const T=today(),from=addD(T,-6),L=allLog().filter(e=>e.date>
   let planned=0,met=0,days=0;for(let i=0;i<7;i++){const d=addD(from,i),h=hoursOf(d);if(h>0){days++;planned+=h*60;const m=minutesOn(d);if(m>=h*60*.8)met++}}
   const byEsc={};for(let i=0;i<7;i++){const d=addD(from,i),e=escById(escOf(d));const k=(e&&e.nome||"").split(" ")[0]||"—";byEsc[k]=(byEsc[k]||0)+minutesOn(d)}
   return '<section class="card stack"><h3 style="margin:0">Últimos 7 dias</h3><div class="grid2"><div class="kpi"><span class="lbl">Horas estudadas</span><b class="num">'+hm(min)+'</b><span class="small muted">de '+hm(planned)+' planejadas</span></div><div class="kpi"><span class="lbl">Questões</span><b class="num">'+qt+'</b><span class="small muted">'+(qt?pct(qo,qt)+'% de acerto':'—')+'</span></div><div class="kpi"><span class="lbl">Dias com meta cumprida</span><b class="num">'+met+'/'+days+'</b><span class="small muted">≥ 80% das horas do dia</span></div><div class="kpi"><span class="lbl">Por escala</span><span class="small">'+Object.entries(byEsc).map(([k,v])=>esc(k)+': '+hm(v)).join(" · ")+'</span></div></div></section>'}
+/* ================= controle de estudos (assunto, estatísticas, constância, metas) ================= */
+function topicOptions(m,sel){if(!m)return '<option value="">—</option>';return '<option value="">— escolha o assunto (opcional) —</option>'+D.topics.filter(t=>t.s===m&&!t.dup).map(t=>{const l=(t.n+" "+t.t);return '<option value="'+esc(t.id)+'"'+(t.id===sel?" selected":"")+'>'+esc(l.length>80?l.slice(0,78)+"…":l)+'</option>'}).join("")}
+function topicLabel(id){const t=D.topics.find(x=>x.id===id);return t?t.n+" "+t.t:""}
+function regStats(from){const L=allLog().filter(e=>!from||e.date>=from),per={},kind={};let min=0,qt=0,qok=0,pg=0;const days=new Set();
+  L.forEach(e=>{const k=e.m||"_",p=per[k]=per[k]||{min:0,qt:0,qok:0,pg:0};const m=+e.min||0;p.min+=m;p.qt+=+e.qt||0;p.qok+=+e.qok||0;p.pg+=+e.pg||0;min+=m;qt+=+e.qt||0;qok+=+e.qok||0;pg+=+e.pg||0;kind[e.kind||"outro"]=(kind[e.kind||"outro"]||0)+m;if(m)days.add(e.date)});
+  const QAf=QA().filter(r=>!from||r[1]>=from);return {per,kind,min,qt,qok,pg,days:days.size,aq:QAf.length,aok:QAf.reduce((a,r)=>a+r[2],0)}}
+const bar=(v,max,c)=>'<div style="height:8px;border-radius:4px;background:var(--line,#ddd);overflow:hidden"><div style="height:100%;width:'+Math.min(100,max?Math.round(v/max*100):0)+'%;background:'+(c||"var(--accent)")+'"></div></div>';
+function minsByDay(){const o={};allLog().forEach(e=>{o[e.date]=(o[e.date]||0)+(+e.min||0)});return o}
+function streaks(){const o=minsByDay();let cur=0,best=0,run=0;let d=today();if(!o[d])d=addD(d,-1);while(o[d]){cur++;d=addD(d,-1)}
+  Object.keys(o).sort().forEach((x,i,a)=>{run=(i&&addD(a[i-1],1)===x)?run+1:1;if(o[x])best=Math.max(best,run)});return {cur,best}}
+function weekStart(d){const w=new Date(d+"T12:00:00").getDay();return addD(d,-((w+6)%7))}
+function chart7(){const T=today(),o=minsByDay(),d=[0,1,2,3,4,5,6].map(i=>addD(T,i-6)),v=d.map(x=>o[x]||0),mx=Math.max(60,...v),tot=v.reduce((a,b)=>a+b,0);
+  return '<section class="card"><div class="row between"><h3 style="margin:0">📊 Tempo de estudo por dia</h3><span class="chip acc num">'+hm(tot)+'</span></div><div style="display:flex;align-items:flex-end;gap:6px;height:130px;margin-top:10px;border-bottom:1px solid var(--line,#ccc)">'+v.map((m,i)=>'<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%"><span class="small num" style="font-size:10px">'+(m?hm(m):'')+'</span><div title="'+fdy(d[i])+': '+hm(m)+'" style="width:70%;height:'+Math.round(m/mx*100)+'%;min-height:'+(m?3:0)+'px;background:var(--accent);border-radius:4px 4px 0 0"></div></div>').join("")+'</div><div style="display:flex;gap:6px">'+d.map((x,i)=>'<div class="small muted" style="flex:1;text-align:center">'+(i===6?"hoje":["dom","seg","ter","qua","qui","sex","sáb"][new Date(x+"T12:00:00").getDay()])+'</div>').join("")+'</div></section>'}
+function vRegStats(){const per=S.regPer||"30",from=per==="all"?"":addD(today(),-(+per-1)),st=regStats(from);
+  const rows=D.subjects.map(s=>({s,p:st.per[s.key]||{min:0,qt:0,qok:0,pg:0}})).concat(st.per._?[{s:{short:"Sem matéria"},p:st.per._}]:[]);const mx=Math.max(1,...rows.map(r=>r.p.min));
+  return '<div class="row" style="gap:6px">'+[["7","7 dias"],["30","30 dias"],["90","90 dias"],["all","Tudo"]].map(([k,l])=>'<button class="btn sm'+(per===k?" pri":"")+'" data-act="regPer" data-k="'+k+'">'+l+'</button>').join("")+'</div>'+
+  '<div class="grid2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">'+[["Tempo de estudo",hm(st.min)],["Dias estudados",st.days],["Média por dia estudado",hm(st.days?st.min/st.days:0)],["Questões (registro)",st.qt+(st.qt?" · "+pct(st.qok,st.qt)+"%":"")],["Questões no app",st.aq+(st.aq?" · "+pct(st.aok,st.aq)+"%":"")],["Páginas lidas",st.pg]].map(([l,v])=>'<div class="card"><div class="small muted">'+l+'</div><b class="num" style="font-size:1.3em">'+v+'</b></div>').join("")+'</div>'+
+  '<section class="card"><h3>Por matéria</h3><div class="list">'+rows.map(r=>'<div class="item"><div class="grow"><div class="row between"><b>'+esc(r.s.short)+'</b><span class="num small">'+hm(r.p.min)+(st.min?" ("+pct(r.p.min,st.min)+"%)":"")+'</span></div>'+bar(r.p.min,mx)+'<div class="small muted">'+(r.p.qt?r.p.qt+" questões, "+pct(r.p.qok,r.p.qt)+"% de acerto":"sem questões registradas")+(r.p.pg?" · "+r.p.pg+" páginas":"")+'</div></div></div>').join("")+'</div></section>'+
+  '<section class="card"><h3>Por tipo de estudo</h3><div class="list">'+Object.keys(st.kind).map(k=>'<div class="item"><div class="grow"><div class="row between"><span>'+esc(BLK[k]||k)+'</span><span class="num small">'+hm(st.kind[k])+'</span></div>'+bar(st.kind[k],st.min,"var(--"+(k==="novo"?"dout":k)+",var(--accent))")+'</div></div>').join("")+'</div></section>'}
+function vRegConst(){const o=minsByDay(),sk=streaks(),T=today(),start=addD(weekStart(T),-7*15);let cells="";
+  for(let w=0;w<16;w++){let col="";for(let d=0;d<7;d++){const x=addD(start,w*7+d),m=o[x]||0,lv=x>T?-1:m===0?0:m<60?1:m<120?2:m<240?3:4;col+='<div title="'+fdy(x)+': '+hm(m)+'" style="width:100%;aspect-ratio:1;border-radius:3px;background:'+(lv<0?"transparent":["var(--line,#ddd)","#b7dfc0","#6fc085","#2f9a52","#16683a"][lv])+(x===T?";outline:2px solid var(--ink)":"")+'"></div>'}cells+='<div style="display:grid;gap:3px">'+col+'</div>'}
+  return '<div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="card"><div class="small muted">Sequência atual</div><b class="num" style="font-size:1.4em">'+sk.cur+' dia(s)</b></div><div class="card"><div class="small muted">Maior sequência</div><b class="num" style="font-size:1.4em">'+sk.best+' dia(s)</b></div></div>'+
+  '<section class="card"><h3>Últimas 16 semanas</h3><div style="display:grid;grid-template-columns:repeat(16,1fr);gap:3px">'+cells+'</div><p class="small muted">Cada quadrado é um dia (de segunda a domingo, de cima para baixo). Mais escuro = mais horas. Hoje tem contorno.</p></section>'}
+function vRegMetas(){const c=CFG(),T=today(),ws=weekStart(T);const wk=w0=>{const w1=addD(w0,6);let m=0,q=0;allLog().forEach(e=>{if(e.date>=w0&&e.date<=w1){m+=+e.min||0;q+=+e.qt||0}});q+=QA().filter(r=>r[1]>=w0&&r[1]<=w1).length;return {m,q}};
+  const cur=wk(ws),mh=(+c.metaH||0)*60,mq=+c.metaQ||0;
+  return '<section class="card stack"><h3 style="margin:0">Metas da semana</h3><div class="form"><label class="f">Horas por semana<input type="number" min="0" step="0.5" value="'+esc(c.metaH||"")+'" data-chg="cfgN" data-k="metaH" placeholder="ex.: 25"></label><label class="f">Questões por semana<input type="number" min="0" value="'+esc(c.metaQ||"")+'" data-chg="cfgN" data-k="metaQ" placeholder="ex.: 150"></label></div>'+
+  '<div><div class="row between small"><span>Horas: <b>'+hm(cur.m)+'</b>'+(mh?' de '+hm(mh):'')+'</span><span>'+(mh?pct(cur.m,mh)+'%':'')+'</span></div>'+bar(cur.m,mh||1)+'</div>'+
+  '<div><div class="row between small"><span>Questões: <b>'+cur.q+'</b>'+(mq?' de '+mq:'')+'</span><span>'+(mq?pct(cur.q,mq)+'%':'')+'</span></div>'+bar(cur.q,mq||1,"var(--q,var(--accent))")+'</div><p class="small muted" style="margin:0">Semana de segunda a domingo. Questões somam o registro e as respondidas no app.</p></section>'+
+  '<section class="card"><h3>Semanas anteriores</h3><div class="list">'+[1,2,3,4,5,6,7,8].map(i=>{const w0=addD(ws,-7*i),r=wk(w0);return '<div class="item"><div class="grow"><div class="row between small"><span>'+fd(w0)+' a '+fd(addD(w0,6))+'</span><span class="num"><b>'+hm(r.m)+'</b> · '+r.q+' questões'+(mh?(r.m>=mh?' ✅':''):'')+'</span></div>'+bar(r.m,mh||Math.max(1,r.m))+'</div></div>'}).join("")+'</div></section>'}
+
+/* ================= resposta completa (busca no material) ================= */
+let LTX=null;
+async function loadLeis(){if(LTX)return LTX;if(window.__LEIS_TXT){LTX=window.__LEIS_TXT;return LTX}try{const r=await fetch("leistxt.json");LTX=await r.json()}catch(e){LTX={}}return LTX}
+async function answerSheet(){const q0=(S.q||"").trim();if(q0.length<3){toast("Digite o assunto (pelo menos 3 letras).");return}
+  openSheet('<div class="stack"><div class="row between"><h3>Resposta: '+esc(q0)+'</h3><button class="btn sm ghost" data-act="search">Voltar</button></div><p class="small muted">Juntando o seu material…</p></div>');
+  const L=await loadLeis();const words=norm(q0).split(/\s+/).filter(w=>w.length>2&&!["dos","das","que","para","com","por","uma","sobre"].includes(w));const W=words.length?words:[norm(q0)];
+  const score=s=>{const n=norm(s);let k=0;for(const w of W)if(n.includes(w))k++;return k};const need=Math.max(1,Math.ceil(W.length*0.75));
+  const tps=D.topics.filter(t=>!t.dup&&score(t.t+" "+t.n)>=need).slice(0,8);
+  const PH=t=>norm(t).includes(norm(q0))?10:0;const fcs=fcAll().map(c=>({c,s:score(c.f+" "+c.v)+PH(c.f+" "+c.v)})).filter(x=>x.s>=need).sort((a,b)=>b.s-a.s).slice(0,8).map(x=>x.c);
+  const qs=qzAll().map(q=>({q,s:score((q.e||q.q||"")+" "+(q.coment||q.c||"")+" "+(q.f||""))})).filter(x=>x.s>=need).sort((a,b)=>b.s-a.s).slice(0,5).map(x=>x.q);
+  const arts=[];(D.ls||[]).forEach(d=>(L[d.k]||[]).forEach(([lab,tx])=>{const s=score(tx);if(s>=need){const ph=norm(tx).includes(norm(q0))?100:0;arts.push({d,lab,tx,s:ph+s*10-Math.min(9,tx.length/2000)})}}));arts.sort((a,b)=>b.s-a.s);const A=arts.slice(0,8);
+  const ers=REC("erros").filter(x=>score([x.top,x.err,x.cor,x.fund].join(" "))>=need).slice(0,5);
+  let ctx="";const add=s=>{if(ctx.length<4200)ctx+=s.slice(0,4200-ctx.length)+"\n"};
+  fcs.forEach(c=>add("- "+c.f+" → "+c.v));A.slice(0,4).forEach(a=>add("["+a.d.n+", art. "+a.lab+"] "+a.tx.replace(/\s+/g," ").slice(0,700)));
+  const prompt="Sou candidato ao concurso de Capitão do Corpo de Bombeiros Militar do RS (CSPM 2027). Quero uma resposta completa e didática sobre: \""+q0+"\".\nUse primeiro o trecho do meu material abaixo e complete com doutrina, jurisprudência atualizada (STF/STJ) e como a banca cobra. Estruture: conceito, base legal com artigos, pontos de prova e pegadinhas, um mnemônico e 3 questões certo/errado com gabarito comentado.\n\nMEU MATERIAL:\n"+(ctx||"(nada encontrado no meu material, responda do zero)");
+  S.ansPrompt=prompt;const isQ=q=>q.e||q.q||"";
+  let h='<div class="stack"><div class="row between"><h3 style="margin:0">'+esc(q0)+'</h3><button class="btn sm ghost" data-act="search">Voltar</button></div>'+
+  '<section class="card stack" style="border-left:4px solid var(--accent)"><b>Completar com pesquisa</b><p class="small muted" style="margin:0">O app já junta abaixo o que existe no seu material. Para a explicação completa, toque em um dos botões: o pedido vai pronto, com o seu material junto.</p><div class="row" style="gap:6px;flex-wrap:wrap"><a class="btn pri" target="_blank" rel="noopener" href="'+esc(claudeLink(prompt))+'">Explicar com o Claude</a><button class="btn" data-act="ansAI" data-u="https://gemini.google.com/app">Gemini</button><button class="btn" data-act="ansAI" data-u="https://notebooklm.google.com/">NotebookLM</button></div><p class="small muted" style="margin:0">No Gemini e no NotebookLM o pedido é copiado: quando abrir, toque no campo de texto e cole.</p></section>';
+  if(tps.length)h+='<section class="card"><h3>No edital e nos seus cadernos</h3><div class="list">'+tps.map(t=>'<div class="item"><div class="grow"><div class="sj muted">'+esc(subName(t.s))+' · '+esc(t.n)+' · '+esc(status(t.id))+'</div><div class="small">'+esc(t.t)+'</div><div class="row" style="gap:8px">'+(matHtml(t.id)||'<span class="small muted">caderno ainda não gerado</span>')+(topicArts(t)?'<span class="small">⚖️ '+esc(topicArts(t))+'</span>':'')+'</div></div></div>').join("")+'</div></section>';
+  if(fcs.length)h+='<section class="card"><h3>Resumo (seus flashcards)</h3><div class="list">'+fcs.map(c=>'<div class="item"><div class="grow"><div class="small"><b>'+esc(c.f)+'</b></div><div class="small">'+esc(c.v)+'</div></div></div>').join("")+'</div></section>';
+  if(A.length)h+='<section class="card"><h3>Lei seca</h3><div class="list">'+A.map((a,i)=>'<details class="item"'+(i<2?" open":"")+'><summary class="small"><b>'+esc(a.d.n)+', art. '+esc(a.lab)+'</b></summary><div class="small" style="white-space:pre-wrap;max-height:320px;overflow:auto">'+esc(a.tx)+'</div></details>').join("")+'</div></section>';
+  if(qs.length)h+='<section class="card"><h3>Questões do seu banco</h3><div class="list">'+qs.map(q=>'<details class="item"><summary class="small">'+esc(isQ(q).slice(0,220))+'</summary><div class="small">'+esc(q.coment||q.c||"")+'</div></details>').join("")+'</div></section>';
+  if(ers.length)h+='<section class="card"><h3>Seus erros sobre isso</h3><div class="list">'+ers.map(x=>'<div class="item"><div class="grow small"><b>Errei:</b> '+esc(x.err||"")+'<br><b>Correto:</b> '+esc(x.cor||"")+'</div></div>').join("")+'</div></section>';
+  if(!tps.length&&!fcs.length&&!A.length&&!qs.length)h+='<p class="small muted">Não achei esse assunto no seu material. Use os botões acima para pesquisar.</p>';
+  openSheet(h+'</div>')}
+
 function vBackup(){
   return '<h2>Conta e backup</h2>'+acctCard()+'<section class="card stack"><p class="small" style="margin:0">'+(AB?'Neste app do celular, seu progresso fica salvo só neste aparelho. Para levar para o site (ou do site para cá), exporte aqui e importe lá. ':'Seu progresso fica salvo na nuvem do Claude (privado, só você vê) e também neste aparelho. Para passar para o app do celular, exporte aqui e importe lá.')+' Exporte também um arquivo de segurança de vez em quando.</p><div class="row"><button class="btn pri" data-act="export">Exportar meus dados (.json)</button>'+(AB?'<button class="btn" data-act="androidImport">Importar backup</button>':'<label class="btn">Importar backup<input type="file" accept="application/json,.json" id="imp" data-chg="import" hidden></label>')+'</div><p class="small muted" style="margin:0">Situação da nuvem: '+({cloud:"sincronizado",loading:"conectando",slow:"sem resposta da nuvem ainda",err:"erro de conexão",local:"indisponível nesta visualização"}[S.dbState])+'.</p></section>';
 }
 
 /* ================= busca ================= */
 function searchSheet(){
-  openSheet('<div class="stack"><div class="row"><input type="search" id="gq" placeholder="Pesquisar tópicos, artigos, sessões, súmulas, erros…" value="'+esc(S.q)+'" data-inp="gq" style="flex:1"><button class="btn ghost" data-act="closeSheet">Fechar</button></div><div id="gres"></div></div>');
+  openSheet('<div class="stack"><div class="row"><input type="search" id="gq" placeholder="Pesquisar tópicos, artigos, sessões, súmulas, erros…" value="'+esc(S.q)+'" data-inp="gq" style="flex:1"><button class="btn ghost" data-act="closeSheet">Fechar</button></div><button class="btn pri" data-act="answer">📚 Resposta completa sobre o assunto</button><div id="gres"></div></div>');
   const i=$("#gq");i.focus();renderSearch();
 }
 function norm(s){return String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"")}
@@ -929,6 +989,8 @@ const ACT={
   toggleTopic:el=>{S.open[el.dataset.id]=!S.open[el.dataset.id];render()},
   goTopic:el=>{const t=TOP[el.dataset.id];closeSheet();S.view="materias";S.sub=t.s;S.filter="all";S.open[t.id]=true;render();setTimeout(()=>{const n=document.getElementById("tp-"+t.id.replace(/[^\w-]/g,"_"));n&&n.scrollIntoView({block:"center"})},30)},
   goPlano:()=>{closeSheet();S.view="plano";render()},
+  regTab:el=>{S.regTab=el.dataset.k;render()},regPer:el=>{S.regPer=el.dataset.k;render()},answer:()=>answerSheet(),
+  ansAI:el=>{const t=S.ansPrompt||"";try{navigator.clipboard.writeText(t).then(()=>toast("Pedido copiado. Cole no campo de texto."),()=>{})}catch(e){}try{AB&&AB.copy&&AB.copy(t)}catch(e){}window.open(el.dataset.u,"_blank")},
   goReg:()=>{closeSheet();S.view="registro";render()},
   goMais:el=>{closeSheet();S.view="mais";S.maisSub=el.dataset.v;render()},
   mais:el=>{S.view="mais";S.maisSub=el.dataset.v||null;render();window.scrollTo(0,0)},
@@ -937,7 +999,7 @@ const ACT={
   saveLog:el=>{
     const id=el.dataset.id,ini=$("#lIni").value,fim=$("#lFim").value;let min=+$("#lMin").value||0;
     if(ini&&fim){let a=+ini.slice(0,2)*60+ +ini.slice(3),b=+fim.slice(0,2)*60+ +fim.slice(3);if(b<a)b+=1440;min=b-a}
-    const e={id:id||uid(),date:$("#lDate").value||today(),esc:$("#lEsc").value,ini,fim,min,m:$("#lM").value,kind:$("#lK").value,qt:+$("#lQ").value||0,qok:+$("#lOk").value||0,txt:$("#lTxt").value.trim(),obs:$("#lObs").value.trim()};
+    const e={id:id||uid(),date:$("#lDate").value||today(),esc:$("#lEsc").value,ini,fim,min,m:$("#lM").value,kind:$("#lK").value,qt:+$("#lQ").value||0,qok:+$("#lOk").value||0,tp:$("#lT").value,pg:+$("#lPg").value||0,txt:$("#lTxt").value.trim(),obs:$("#lObs").value.trim()};
     if(id)removeLog(id);addLog(e);closeSheet();toast("Registro salvo.");render()},
   delLog:el=>{const id=el.dataset.id;if(S.confirmDel!==id){S.confirmDel=id;logSheet(id);return}removeLog(id);S.confirmDel=null;closeSheet();toast("Registro apagado.");render()},
   startTimer:el=>{const t=TM();if(!t.run&&!(t.acc>0)){t.m=el.dataset.s||t.m||"";t.b=el.dataset.b||"lei"}timerSheet()},
@@ -945,7 +1007,7 @@ const ACT={
   tmPomo:el=>{const t=TM();t.pomo=el.checked;if(!t.pomo){delete t.brk}save("timer");timerSheet()},
   tmPause:()=>{const t=TM();t.acc=tElapsed();t.run=false;save("timer");AB&&AB.keepScreenOn(false);timerSheet();tickTimer()},
   tmStop:()=>{const t=TM(),ms=tElapsed(),min=Math.max(1,Math.round(ms/60000));const date=t.day||today();
-    addLog({id:uid(),date,esc:escOf(date),ini:t.ini||"",fim:new Date().toTimeString().slice(0,5),min,m:$("#tmM").value,kind:$("#tmB").value,txt:$("#tmTxt").value.trim(),obs:"cronômetro"});
+    addLog({id:uid(),date,esc:escOf(date),ini:t.ini||"",fim:new Date().toTimeString().slice(0,5),min,m:$("#tmM").value,tp:$("#tmT").value,qt:+$("#tmQ").value||0,qok:+$("#tmOk").value||0,pg:+$("#tmPg").value||0,kind:$("#tmB").value,txt:$("#tmTxt").value.trim(),obs:"cronômetro"});
     S.docs.timer={m:t.m,b:t.b,pomo:t.pomo};save("timer");try{wake&&wake.release()}catch(e){}AB&&AB.keepScreenOn(false);closeSheet();toast(hm(min)+" salvos no registro.");render();tickTimer()},
   tmReset:()=>{const t=TM();S.docs.timer={m:t.m,b:t.b,pomo:t.pomo};save("timer");timerSheet();tickTimer()},
   quickQ:el=>{openSheet('<div class="stack"><h3>Registrar questões de hoje</h3><div class="form"><label class="f">Matéria<select id="qqM">'+subjOptions(el.dataset.s,true)+'</select></label><label class="f">Total<input type="number" id="qqT" min="0"></label><label class="f">Acertos<input type="number" id="qqO" min="0"></label><label class="f">Banca<input type="text" id="qqB"></label></div><div class="row"><button class="btn pri" data-act="saveQQ">Salvar</button><button class="btn ghost" data-act="closeSheet">Cancelar</button></div></div>')},
@@ -984,7 +1046,7 @@ const CHG={
   tOk:el=>{setP(el.dataset.id,{ok:el.value===""?undefined:+el.value})},
   tSt:el=>{setP(el.dataset.id,{st:el.value||undefined});render()},
   tObs:el=>{setP(el.dataset.id,{obs:el.value})},
-  tmM:el=>{TM().m=el.value;save("timer")},tmB:el=>{TM().b=el.value;save("timer")},tmTxt:el=>{TM().txt=el.value;save("timer")},
+  tmM:el=>{TM().m=el.value;TM().tp="";save("timer");const x=$("#tmT");if(x)x.innerHTML=topicOptions(el.value,"")},tmT:el=>{TM().tp=el.value;save("timer")},tmQ:el=>{TM().qt=el.value;save("timer")},tmOk:el=>{TM().qok=el.value;save("timer")},tmPg:el=>{TM().pg=el.value;save("timer")},lM:el=>{const x=$("#lT");if(x)x.innerHTML=topicOptions(el.value,"")},tmB:el=>{TM().b=el.value;save("timer")},tmTxt:el=>{TM().txt=el.value;save("timer")},
   cfg:el=>{CFG()[el.dataset.k]=el.value;save("config");softRender()},
   cfgN:el=>{CFG()[el.dataset.k]=+el.value||0;save("config");softRender()},
   esc:el=>{const e=CFG().escalas[+el.dataset.i];e[el.dataset.k]=el.dataset.k==="h"?(+el.value||0):el.value;save("config");softRender()},

@@ -378,6 +378,7 @@ function computePlan(){
         if(u.kind==="s"){if(sp)break;sp=1;day.units.push(u);qi++;continue} // sessões especiais vão para o bloco de questões/revisão, uma por dia
         if(used>0&&used+u.min>b.novo*1.1)break;day.units.push(u);used+=u.min;qi++;
         pool.push({date:addD(date,c.iv[0]),k:1});}
+      if(i===0){let adv=(DAYS()[date]&&DAYS()[date].adv)||0;while(adv>0&&qi<queue.length){const sn=queue[qi].sess;do{day.units.push(queue[qi]);pool.push({date:addD(date,c.iv[0]),k:1});qi++}while(sn&&qi<queue.length&&queue[qi].sess===sn);adv--}}
       if(day.units.length)last=date;
     }
     days.push(day);
@@ -426,12 +427,12 @@ function vHoje(){
   h+='<div class="small muted">'+(DAYS()[T]&&DAYS()[T].h!==undefined?'Você definiu as horas de hoje.':'Sugestão da escala ('+(E0.h)+'h). Mude quando quiser: o cronograma se refaz na hora.')+'</div>';
   h+='<div class="small muted">Janela sugerida: '+esc(E0.jan||"—")+' · Estudado hoje: <b class="num">'+hm(minT)+'</b> de '+hm(d0.h*60)+'</div>';
   if(d0.h>0)h+='<div class="mbar" aria-hidden="true"><i class="l" style="width:'+pct(d0.b.lei,d0.b.tot)+'%"></i><i class="r" style="width:'+pct(d0.b.rev,d0.b.tot)+'%"></i><i class="d" style="width:'+pct(d0.b.dout,d0.b.tot)+'%"></i><i class="q" style="width:'+pct(d0.b.q,d0.b.tot)+'%"></i></div>';
-  h+='<div class="row">'+(d0.off?'<span class="chip warn">Hoje marcado como sem estudo: o conteúdo foi para os próximos dias</span><button class="btn sm" data-act="undoOff">Desfazer</button>':'<button class="btn sm" data-act="noStudy">Hoje não estudei: passar para amanhã</button>')+'<button class="btn sm ghost" data-act="tab" data-v="plano">Ver cronograma</button></div></section>';
+  h+='<div class="row">'+(d0.off?'<span class="chip warn">Hoje marcado como sem estudo: o conteúdo foi para os próximos dias</span><button class="btn sm" data-act="undoOff">Desfazer</button>':'<button class="btn sm" data-act="noStudy">Hoje não estudei: passar para amanhã</button>')+'<button class="btn sm" data-act="adv">Adiantar a próxima sessão</button>'+((DAYS()[T]&&DAYS()[T].adv)?'<button class="btn sm ghost" data-act="advUndo">Desfazer adiantamento</button>':'')+'<button class="btn sm ghost" data-act="tab" data-v="plano">Ver cronograma</button></div></section>';
   if(!d0.off&&d0.h>0){
     const units=[...d0.done,...d0.units];
     const tUnits=units.filter(u=>u.kind==="t"),sUnits=units.filter(u=>u.kind==="s");
     const subs=[...new Set(units.map(u=>u.s))];
-    const item=(u,blk)=>{const t=TOP[u.id],done=!!P(u.id).first;const mh=blk==="dout"?matHtml(u.id):"";const links=blk==="lei"?lawLinks(t).map(l=>'<a href="'+esc(l[1])+'" target="_blank" rel="noopener" class="small">'+esc(l[0])+'</a>').join(" · "):(mh?mh+(done?'':' <button class="btn sm" data-act="okVi" data-id="'+esc(u.id)+'">ok, já vi</button>'):'<span class="small muted">Caderno deste tópico ainda em preparo. Use: '+esc(DOUT[t.s]||"seu material")+'</span>');
+    const item=(u,blk)=>{const t=TOP[u.id],done=!!P(u.id).first;const mh=blk==="dout"?matHtml(u.id):"";const ta=blk==="lei"?topicArts(t):"";const links=(ta?'<span class="small"><b>Ler: '+esc(ta)+'</b></span> ':'')+(blk==="lei"?lawLinks(t).map(l=>'<a href="'+esc(l[1])+'" target="_blank" rel="noopener" class="small">'+esc(l[0])+'</a>').join(" · "):(mh?mh+(done?'':' <button class="btn sm" data-act="okVi" data-id="'+esc(u.id)+'">ok, já vi</button>'):'<span class="small muted">Caderno deste tópico ainda em preparo. Use: '+esc(DOUT[t.s]||"seu material")+'</span>'));
       return '<div class="item'+(done?" done":"")+'"><input type="checkbox" class="ck" data-act="study" data-id="'+esc(u.id)+'" '+(done?"checked":"")+' aria-label="Marcar como estudado"><div class="grow"><div class="sj" style="color:var(--'+blk+')">'+esc(subName(t.s))+(u.sess?' · S'+u.sess:'')+'</div><div class="t">'+esc(t.n+" "+t.t)+'</div><div class="row" style="gap:8px;margin-top:2px">'+links+(blk==="dout"&&!done?'<button class="btn sm ghost" data-act="half" data-id="'+esc(u.id)+'" title="Parte 1 feita">'+(P(u.id).part?'½ feito ✓':'½')+'</button>':'')+'</div></div></div>'};
     const blockHead=(cls,tag,min,sub)=>'<header><span class="tag">'+tag+'</span><span class="min num">'+hm(min)+'</span><button class="btn sm" data-act="startTimer" data-b="'+cls+'" data-s="'+esc(sub||"")+'" aria-label="Iniciar cronômetro">▶</button></header>';
     const revs=dl.filter(x=>x.late>=0);
@@ -446,6 +447,7 @@ function vHoje(){
     h+='</div><p class="small muted" style="margin:6px 0 0">Comece por aqui. Leitura dinâmica: regra geral, requisitos, exceções e o que a banca cobra. Não resuma: grife e faça notas curtas para a revisão. Não deu tudo? Marque ½ e o resto volta amanhã com metade do tempo.</p></div></div>';
     // LEI SECA
     h+='<div class="block lei">'+blockHead("lei","2º Lei seca",d0.b.lei,subs[0])+'<div class="body"><div class="list">';
+    h+=lsCard();
     h+=tUnits.length?tUnits.map(u=>item(u,"lei")).join(""):'';
     if(!tUnits.length)h+='<p class="muted small">'+(sUnits.length?'Hoje não há tópico novo: o dia é da sessão especial no bloco de questões.':'Edital concluído na 1ª passada. Use o tempo em revisões e questões.')+'</p>';
     h+='</div><p class="small muted" style="margin:6px 0 0">Leia os artigos do tópico no texto compilado e marque quando terminar. O conteúdo que você não marcar volta automaticamente amanhã.</p></div></div>';
@@ -700,6 +702,27 @@ function acctCard(){
   if(!supaOn())return "";const x=supaSess();
   return '<section class="card stack"><h3>Conta Azimute</h3>'+(x?'<p class="small" style="margin:0">Conectado como <b>'+esc(x.email||"")+'</b>. Seu progresso sincroniza com o celular e o site.</p><button class="btn sm" data-act="logout">Sair</button>':'<p class="small muted" style="margin:0">Sem conta: os dados ficam só neste aparelho.</p><button class="btn sm pri" data-act="goLogin">Entrar ou criar conta</button>')+'</section>';
 }
+/* ================= lei seca completa ================= */
+let LSF=null;
+function lsFlat(){if(LSF)return LSF;LSF=[];let cum=0;(D.ls||[]).forEach((d,di)=>d.a.forEach(([lab,c])=>{cum+=c;LSF.push({di,lab,c,cum})}));return LSF}
+const LSD=()=>doc("ls");
+const LS_CPM=900; // caracteres por minuto (leitura atenta de lei)
+function lsPlan(){const F=lsFlat();if(!F.length)return null;const c=CFG(),T=today(),dl=addD(c.prova,-30),p=Math.min(LSD().p||0,F.length);
+  const done=p?F[p-1].cum:0,tot=F[F.length-1].cum,rem=tot-done;
+  const days=(PLAN&&PLAN.days||[]).filter(d=>d.date<=dl&&!d.off&&d.h>0);const H=days.reduce((a,d)=>a+d.h,0)||1;
+  const d0=PLAN.days[0],hT=d0.off?0:d0.h;let quota=hT>0?rem*hT/H:0;
+  let e=p;if(hT>0&&p<F.length){const goal=done+quota;while(e<F.length&&(e===p||F[e].cum<=goal))e++}
+  const parts=[];for(let i=p;i<e;i++){const f=F[i],last=parts[parts.length-1];if(last&&last.di===f.di){last.b=f.lab}else parts.push({di:f.di,a:f.lab,b:f.lab})}
+  const chars=(e>p?F[e-1].cum:done)-done;
+  return{p,e,parts,min:Math.max(1,Math.round(chars/LS_CPM)),pctDone:Math.round(done*100/tot),dl,perDay:Math.round(rem/LS_CPM/Math.max(1,days.length)),left:F.length-p}}
+function lsCard(){const L=lsPlan();if(!L)return "";const LS=D.ls;
+  if(L.p>=lsFlat().length)return '<div class="item"><div class="grow small" style="color:var(--ok)">Lei seca completa lida. Recomece a 2ª leitura em Mais › Backup (ou me peça).</div></div>';
+  return '<div class="card stack" style="margin:0 0 8px;border-left:4px solid var(--lei)"><div class="row between"><b class="small">Leitura completa da lei seca</b><span class="chip">'+L.pctDone+'% lido</span></div>'+
+  ((LSD().hist||[]).some(h=>h.date===today())&&!S.lsMore?'<div class="small" style="color:var(--ok)">✓ Meta de hoje cumprida.</div><div class="row"><button class="btn sm" data-act="lsMore">Adiantar a leitura de amanhã</button><button class="btn sm ghost" data-act="lsUndo">Desfazer</button></div>':
+  L.parts.length?'<div class="small">'+(S.lsMore?'Adiantando, cerca de ':'Hoje, cerca de ')+L.min+' min:</div>'+L.parts.map(x=>{const d=LS[x.di];return '<div><a href="'+esc(d.u)+'" target="_blank" rel="noopener"><b>'+esc(d.n)+'</b></a>: '+(x.a===x.b?'art. '+esc(x.a):'arts. '+esc(x.a)+' a '+esc(x.b))+'</div>'}).join("")+'<div class="row"><button class="btn sm pri" data-act="lsDone" data-to="'+L.e+'">Li a meta de hoje</button>'+((LSD().hist||[]).length?'<button class="btn sm ghost" data-act="lsUndo">Desfazer</button>':'')+'</div>':'<div class="small muted">Sem horas de estudo hoje.</div>')+
+  '<div class="small muted">Meta: ler toda a legislação do edital até '+fdy(L.dl)+' (30 dias antes da prova). O que não ler hoje continua amanhã e o ritmo se ajusta.</div></div>'}
+function topicArts(t){if(D.arts&&D.arts[t.id])return D.arts[t.id];const m=/^\s*(arts?\.\s*[^—–-]+?)\s*[—–-]/.exec(t.t);if(!m)return "";const par=TOP[t.s+"|"+t.n.split(".")[0]];return (par&&par.id!==t.id?par.t.replace(/\.$/,"")+": ":"")+m[1].trim()}
+
 /* ================= flashcards e questões ================= */
 const QZ=()=>D.quiz||{};
 const topLabel=id=>{const t=TOP[id];return t?subName(t.s)+" · "+t.n+" "+t.t:""};
@@ -778,6 +801,11 @@ function studyToggle(id,on){
   if(on){const p=P(id);if(!p.first)setP(id,{first:today()})}else setP(id,{first:undefined,rev:undefined});
 }
 const ACT={
+  adv:()=>{const T=today(),d=DAYS()[T]=DAYS()[T]||{};d.adv=(d.adv||0)+1;save("days");toast("Próxima sessão trazida para hoje.");render()},
+  advUndo:()=>{const d=DAYS()[today()];if(d&&d.adv){d.adv--;save("days");render()}},
+  lsMore:()=>{S.lsMore=true;render()},
+  lsDone:el=>{S.lsMore=false;const L=LSD();L.hist=L.hist||[];const to=+el.dataset.to;L.hist.push({date:today(),from:L.p||0,to});L.p=to;save("ls");toast("Leitura registrada.");render()},
+  lsUndo:()=>{const L=LSD();const h=(L.hist||[]).pop();if(h){L.p=h.from;save("ls");render()}},
   fcOpen:()=>{S.fcShow=false;S.fcEdit=null;fcSheet()},fcShow:()=>{S.fcShow=true;fcSheet()},
   fcG:el=>{fcGrade(el.dataset.k,+el.dataset.g);S.fcShow=false;fcSheet();softRender()},
   fcEditOpen:el=>{S.fcEdit=el.dataset.k;fcSheet()},fcCancel:()=>{S.fcEdit=null;fcSheet()},

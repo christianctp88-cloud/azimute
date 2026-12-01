@@ -213,7 +213,7 @@ const CAD=id=>Object.assign({},(D.cad||{})[id],((doc("cad").l)||{})[id]);
 const matHtml=(id,w)=>{const m=CAD(id),o=[];if(m.aula&&w!=="rev")o.push('<a href="'+esc(m.aula)+'" target="_blank" rel="noopener" class="small"><b>📘 Aula</b></a>');if(m.revisao&&w!=="aula")o.push('<a href="'+esc(m.revisao)+'" target="_blank" rel="noopener" class="small"><b>🔁 Revisão</b></a>');return o.join(" · ")};
 const PROG=()=>{const p=doc("prog");p.t=p.t||{};p.s=p.s||{};return p};
 const P=id=>PROG().t[id]||{};
-const setP=(id,patch)=>{const t=PROG().t;t[id]=Object.assign({},t[id],patch);for(const k in t[id])if(t[id][k]===undefined||t[id][k]===null||t[id][k]==="")delete t[id][k];save("prog")};
+const setP=(id,patch)=>{const t=PROG().t;t[id]=Object.assign({},t[id],patch,{_m:Date.now()});for(const k in t[id])if(t[id][k]===undefined||t[id][k]===null||t[id][k]==="")delete t[id][k];save("prog")};
 const DAYS=()=>{const d=doc("days");d.d=d.d||{};return d.d};
 const REC=n=>{const d=doc(n);d.r=d.r||[];return d.r};
 const logDocs=()=>Object.keys(S.docs).filter(k=>k.startsWith("log-")).sort();
@@ -223,9 +223,13 @@ const logDocFor=date=>"log-"+date.slice(0,7);
 /* ================= persistência ================= */
 const LSK="azimute-cspm-v1";
 let saveT={};
+// progresso: junta tópico a tópico (vale a marcação mais recente de cada aparelho)
+function mergeProg(a,b){a=a||{};b=b||{};const o=Object.assign({},b,a);
+  for(const f of ["t","s"]){const x=a[f]||{},y=b[f]||{},z={};for(const k of new Set([...Object.keys(x),...Object.keys(y)])){const p=x[k],q=y[k];z[k]=!p?q:!q?p:((p._m||0)>=(q._m||0)?p:q)}o[f]=z}
+  const w=Object.assign({},b.w||{});for(const d in a.w||{})w[d]=a.w[d];o.w=w;return o}
 function save(name){
   S.dirty[name]=true;
-  lsSet(LSK,S.docs);
+  lsSet(LSK,S.docs);lsSet(LSK+"-dirty",Object.keys(S.dirty).filter(k=>S.dirty[k]));
   clearTimeout(saveT[name]);
   saveT[name]=setTimeout(()=>flush(name),600);
 }
@@ -233,7 +237,7 @@ async function flush(name){
   if(!S.db){S.dirty[name]=false;return}
   if(S.inflight[name]){saveT[name]=setTimeout(()=>flush(name),400);return}
   S.inflight[name]=true;S.dirty[name]=false;
-  try{await S.db.doc("app/"+name).set(JSON.parse(JSON.stringify(S.docs[name]||{})))}
+  try{await S.db.doc("app/"+name).set(JSON.parse(JSON.stringify(S.docs[name]||{})));if(!S.dirty[name])lsSet(LSK+"-dirty",Object.keys(S.dirty).filter(k=>S.dirty[k]))}
   catch(e){S.dirty[name]=true;if(e&&e.code==="unavailable")setTimeout(()=>flush(name),1500+Math.random()*1000);else toast(e&&e.code==="quota_exceeded"?"Espaço do banco cheio: exporte um backup e apague registros antigos.":"Não consegui salvar na nuvem agora. Seus dados continuam neste aparelho.")}
   finally{S.inflight[name]=false}
 }
@@ -287,9 +291,9 @@ async function connectDb(){
     if(first&&!snap.metadata.fromCache){
       first=false;
       // dados só locais (de antes da nuvem) sobem uma vez
-      for(const k in S.docs){if(!(k in remote)&&S.docs[k]&&Object.keys(S.docs[k]).length){save(k)}}
+      for(const k in S.docs){if((!(k in remote)||S.dirty[k])&&S.docs[k]&&Object.keys(S.docs[k]).length){save(k)}}
     }
-    for(const k in remote){if(!S.dirty[k]&&!S.inflight[k])S.docs[k]=remote[k]}
+    for(const k in remote){if(k==="prog"&&S.docs.prog){const m=mergeProg(S.docs.prog,remote.prog);S.docs.prog=m;if(JSON.stringify(m)!==JSON.stringify(remote.prog))save("prog")}else if(!S.dirty[k]&&!S.inflight[k])S.docs[k]=remote[k]}
     if(!snap.metadata.fromCache)S.dbState="cloud";
     lsSet(LSK,S.docs);
     softRender();
@@ -433,7 +437,7 @@ function vHoje(){
     const units=[...d0.done,...d0.units];
     const tUnits=units.filter(u=>u.kind==="t"),sUnits=units.filter(u=>u.kind==="s");
     const subs=[...new Set(units.map(u=>u.s))];
-    const item=(u,blk)=>{const t=TOP[u.id],done=!!P(u.id).first;const mh=blk==="dout"?matHtml(u.id):"";const ta=blk==="lei"?topicArts(t):"";const links=(ta?'<span class="small"><b>Ler: '+esc(ta)+'</b></span> ':'')+(blk==="lei"?lawLinks(t).map(l=>'<a href="'+esc(l[1])+'" target="_blank" rel="noopener" class="small">'+esc(l[0])+'</a>').join(" · "):(mh?mh+(done?'':' <button class="btn sm" data-act="okVi" data-id="'+esc(u.id)+'">ok, já vi</button>'):'<span class="small muted">Caderno deste tópico ainda em preparo. Use: '+esc(DOUT[t.s]||"seu material")+'</span>'));
+    const item=(u,blk)=>{const t=TOP[u.id],done=!!P(u.id).first;const mh=blk==="dout"?matHtml(u.id):"";const ta=blk==="lei"?topicArts(t):"";const links=(ta?'<span class="small"><b>Ler: '+esc(ta)+'</b></span> ':'')+(blk==="lei"?lawLinks(t).map(l=>'<a href="'+esc(l[1])+'" target="_blank" rel="noopener" class="small">'+esc(l[0])+'</a>').join(" · "):(mh?mh+(done?'':' <button class="btn sm" data-act="okVi" data-id="'+esc(u.id)+'">ok, já vi</button>')+' <button class="btn sm ghost" data-act="fey" data-id="'+esc(u.id)+'" title="Explique com suas palavras">✍ Feynman</button>':'<span class="small muted">Caderno deste tópico ainda em preparo. Use: '+esc(DOUT[t.s]||"seu material")+'</span>'));
       return '<div class="item'+(done?" done":"")+'"><input type="checkbox" class="ck" data-act="study" data-id="'+esc(u.id)+'" '+(done?"checked":"")+' aria-label="Marcar como estudado"><div class="grow"><div class="sj" style="color:var(--'+blk+')">'+esc(subName(t.s))+(u.sess?' · S'+u.sess:'')+'</div><div class="t">'+esc(t.n+" "+t.t)+'</div><div class="row" style="gap:8px;margin-top:2px">'+links+(blk==="dout"&&!done?'<button class="btn sm ghost" data-act="half" data-id="'+esc(u.id)+'" title="Parte 1 feita">'+(P(u.id).part?'½ feito ✓':'½')+'</button>':'')+'</div></div></div>'};
     const blockHead=(cls,tag,min,sub)=>'<header><span class="tag">'+tag+'</span><span class="min num">'+hm(min)+'</span><button class="btn sm" data-act="startTimer" data-b="'+cls+'" data-s="'+esc(sub||"")+'" aria-label="Iniciar cronômetro">▶</button></header>';
     const revs=dl.filter(x=>x.late>=0);
@@ -476,6 +480,7 @@ function vHoje(){
     h+='</section>';
   }
   // painel
+  h+=grupoCard()+weekCard();
   h+='<section class="grid2">'+
     '<div class="kpi"><span class="lbl">Edital estudado (1ª passada)</span><b>'+pct(studied,total)+'%</b><span class="small muted num">'+studied+' de '+total+' tópicos</span></div>'+
     '<div class="kpi '+(atr?"bad":"ok")+'"><span class="lbl">Revisões atrasadas</span><b>'+atr+'</b><span class="small muted">hoje '+hj+' · próx. 7 dias '+n7+'</span></div>'+
@@ -625,12 +630,22 @@ function timerSheet(){
   const t=TM(),T=today();const per={};allLog().filter(e=>e.date===T).forEach(e=>{const k=e.m||"_";per[k]=(per[k]||0)+(+e.min||0)});
   openSheet('<div class="stack"><div class="row between"><h3>Cronômetro de estudo</h3><button class="btn sm ghost" data-act="closeSheet">Fechar</button></div><div class="timerbig" id="bigClock">'+fmtClock(tElapsed())+'</div>'+
   '<div class="form"><label class="f">Matéria<select id="tmM" data-chg="tmM">'+subjOptions(t.m,true)+'</select></label><label class="f">Bloco<select id="tmB" data-chg="tmB">'+["lei","rev","dout","q","disc","outro"].map(k=>'<option value="'+k+'"'+(t.b===k?" selected":"")+'>'+BLK[k]+'</option>').join("")+'</select></label><label class="f wide">O que está estudando (opcional)<input type="text" id="tmTxt" data-chg="tmTxt" value="'+esc(t.txt||"")+'"></label></div>'+
+  '<label class="row small" style="gap:8px"><input type="checkbox" data-act="tmPomo"'+(t.pomo?" checked":"")+'> Modo pomodoro (25 min de estudo, 5 de pausa; a cada 4, pausa de 15). Só o tempo de estudo vai para o registro.</label>'+
+  '<div id="pomoInfo" class="small muted">'+pomoInfo()+'</div>'+
   '<div class="row">'+(t.run?'<button class="btn" data-act="tmPause">Pausar</button>':'<button class="btn pri" data-act="tmStart">'+(t.acc?"Continuar":"Iniciar")+'</button>')+'<button class="btn" data-act="tmStop" '+(!t.run&&tElapsed()<1000?"disabled":"")+'>Parar e salvar no registro</button>'+(tElapsed()>0?'<button class="btn ghost danger" data-act="tmReset">Descartar</button>':'')+'</div>'+
   '<div><span class="lbl">Hoje por matéria</span><div class="list">'+(Object.keys(per).length?Object.keys(per).map(k=>'<div class="item"><div class="grow">'+esc(subName(k==="_"?"":k)||"Sem matéria")+'</div><b class="num">'+hm(per[k])+'</b></div>').join(""):'<p class="small muted">Nada registrado hoje.</p>')+'</div></div></div>');
 }
 let wake=null;
 async function wakeOn(){try{wake=await navigator.wakeLock.request("screen")}catch(e){}}
+function beep(){try{navigator.vibrate&&navigator.vibrate([400,200,400])}catch(e){}try{const C=new (window.AudioContext||window.webkitAudioContext)(),o=C.createOscillator(),g=C.createGain();o.frequency.value=880;o.connect(g);g.connect(C.destination);g.gain.value=.25;o.start();setTimeout(()=>{o.stop();C.close()},700)}catch(e){}}
+function pomoInfo(){const t=TM();if(!t.pomo)return"";const n=t.pn||0;
+  if(t.brk){const r=t.brk-Date.now();return r>0?"☕ Pausa: faltam "+fmtClock(r)+". Levante, beba água.":"⏰ Pausa encerrada. Toque em Continuar."}
+  return "🍅 Pomodoros feitos: "+n+" · próximo termina em "+fmtClock(Math.max(0,(n+1)*1500000-tElapsed()))}
+function pomoCheck(){const t=TM();if(!t.pomo)return;
+  if(t.run&&tElapsed()>=((t.pn||0)+1)*1500000){t.acc=tElapsed();t.run=false;t.pn=(t.pn||0)+1;t.brk=Date.now()+(t.pn%4===0?900000:300000);t.bb=0;save("timer");beep();toast("🍅 Pomodoro "+t.pn+" concluído! Hora da pausa.");if($("#bigClock"))timerSheet()}
+  else if(t.brk&&!t.bb&&Date.now()>=t.brk){t.bb=1;save("timer");beep();toast("⏰ Fim da pausa. Volte ao estudo!")}}
 function tickTimer(){
+  pomoCheck();const pi=$("#pomoInfo");if(pi)pi.textContent=pomoInfo();
   const t=TM(),el=$("#timerTxt"),b=$("#btnTimer");if(!el)return;
   const ms=tElapsed();el.textContent=ms>0?fmtClock(ms):"";b.classList.toggle("run",!!t.run);
   const big=$("#bigClock");if(big)big.textContent=fmtClock(ms);
@@ -638,9 +653,9 @@ function tickTimer(){
 setInterval(tickTimer,1000);
 
 /* ================= tela: MAIS ================= */
-const MAIS=[["flash","Flashcards e questões","cartões com revisão espaçada, questões por sessão, Anki"],["questoes","Questões e simulados","baterias, simulados e padrão de erros"],["erros","Caderno de erros","com fundamento legal e data de reestudo"],["disc","Discursiva e oral","treinos com nota e pontos a melhorar"],["leit","Lei seca e doutrina","até onde você leu em cada lei e livro"],["sumulas","Súmulas","vinculantes, STF e STJ"],["info","Informativos","STF e STJ lidos"],["tec","Histórico TEC","questões feitas antes desta versão"],["diag","Diagnóstico 2025","prova anterior e metas"],["metodo","Método","o que a evidência suporta"],["config","Configurações","prova, escalas, horas, revisões"],["backup","Backup","exportar e importar seus dados"]];
+const MAIS=[["flash","Flashcards e questões","cartões com revisão espaçada, questões por sessão, Anki"],["simulado","Simulado e baterias","simulado cronometrado e bateria dos seus erros"],["dominio","Mapa de domínio","% de acerto por assunto do edital"],["grupo","Grupo de estudos","tema semanal da oral e da discursiva"],["correcao","Corrigir discursiva","envie sua resposta para correção"],["google","Atalhos Google e Claude","Drive, NotebookLM, Gemini"],["questoes","Questões e simulados","baterias, simulados e padrão de erros"],["erros","Caderno de erros","com fundamento legal e data de reestudo"],["disc","Discursiva e oral","treinos com nota e pontos a melhorar"],["leit","Lei seca e doutrina","até onde você leu em cada lei e livro"],["sumulas","Súmulas","vinculantes, STF e STJ"],["info","Informativos","STF e STJ lidos"],["tec","Histórico TEC","questões feitas antes desta versão"],["diag","Diagnóstico 2025","prova anterior e metas"],["metodo","Método","o que a evidência suporta"],["config","Configurações","prova, escalas, horas, revisões"],["backup","Backup","exportar e importar seus dados"]];
 function vMais(){
-  if(S.maisSub){const f={questoes:vQuestoes,erros:vErros,disc:vDisc,leit:vLeit,sumulas:vSumulas,info:vInfo,tec:vTec,diag:vDiag,metodo:vMetodo,flash:vFlash,config:vConfig,backup:vBackup}[S.maisSub];
+  if(S.maisSub){const f={questoes:vQuestoes,erros:vErros,disc:vDisc,leit:vLeit,sumulas:vSumulas,info:vInfo,tec:vTec,diag:vDiag,metodo:vMetodo,flash:vFlash,dominio:vDominio,grupo:vGrupo,correcao:vCorrecao,google:vGoogle,simulado:vSimulado,config:vConfig,backup:vBackup}[S.maisSub];
     return '<div class="stack"><div class="row"><button class="btn sm ghost" data-act="mais" data-v="">← Mais</button></div>'+f()+'</div>'}
   return '<div class="stack"><h2>Mais controles</h2><div class="menu">'+MAIS.map(([k,l,d])=>'<button data-act="mais" data-v="'+k+'"><b>'+l+'</b><span class="small muted">'+d+'</span></button>').join("")+'</div><p class="small muted">Próxima fase: material de estudo consolidado a partir do seu Google Drive, com a lei seca sempre conferida no Planalto, e importação do que você já fez no Notion.</p></div>';
 }
@@ -719,7 +734,7 @@ function lsPlan(){const F=lsFlat();if(!F.length)return null;const c=CFG(),T=toda
 function lsCard(){const L=lsPlan();if(!L)return "";const LS=D.ls;
   if(L.p>=lsFlat().length)return '<div class="item"><div class="grow small" style="color:var(--ok)">Lei seca completa lida. Recomece a 2ª leitura em Mais › Backup (ou me peça).</div></div>';
   return '<div class="card stack" style="margin:0 0 8px;border-left:4px solid var(--lei)"><div class="row between"><b class="small">Leitura completa da lei seca</b><span class="chip">'+L.pctDone+'% lido</span></div>'+
-  ((LSD().hist||[]).some(h=>h.date===today())&&!S.lsMore?'<div class="small" style="color:var(--ok)">✓ Meta de hoje cumprida.</div><div class="row"><button class="btn sm" data-act="lsMore">Adiantar a leitura de amanhã</button><button class="btn sm ghost" data-act="lsUndo">Desfazer</button></div>':
+  ((LSD().hist||[]).some(h=>h.date===today())&&!S.lsMore?'<div class="small" style="color:var(--ok)">✓ Meta de hoje cumprida.</div><div class="row">'+(()=>{const h=(LSD().hist||[]).filter(x=>x.date===today());const f=h.length?h[0].from:0,t=h.length?h[h.length-1].to:0;const n=lsQuiz(f,t).length;return n?'<button class="btn sm pri" data-act="lsQz" data-f="'+f+'" data-t="'+t+'">Lei seca ativa: '+n+' perguntas</button>':''})()+'<button class="btn sm" data-act="lsMore">Adiantar a leitura de amanhã</button><button class="btn sm ghost" data-act="lsUndo">Desfazer</button></div>':
   L.parts.length?'<div class="small">'+(S.lsMore?'Adiantando, cerca de ':'Hoje, cerca de ')+L.min+' min:</div>'+L.parts.map(x=>{const d=LS[x.di];return '<div><a href="'+esc(d.u)+'" target="_blank" rel="noopener"><b>'+esc(d.n)+'</b></a>: '+(x.a===x.b?'art. '+esc(x.a):'arts. '+esc(x.a)+' a '+esc(x.b))+'</div>'}).join("")+'<div class="row"><button class="btn sm pri" data-act="lsDone" data-to="'+L.e+'">Li a meta de hoje</button>'+((LSD().hist||[]).length?'<button class="btn sm ghost" data-act="lsUndo">Desfazer</button>':'')+'</div>':'<div class="small muted">Sem horas de estudo hoje.</div>')+
   '<div class="small muted">Meta: ler toda a legislação do edital até '+fdy(L.dl)+' (30 dias antes da prova). O que não ler hoje continua amanhã e o ritmo se ajusta.</div></div>'}
 function topicArts(t){if(D.arts&&D.arts[t.id])return D.arts[t.id];const m=/^\s*(arts?\.\s*[^—–-]+?)\s*[—–-]/.exec(t.t);if(!m)return "";const par=TOP[t.s+"|"+t.n.split(".")[0]];return (par&&par.id!==t.id?par.t.replace(/\.$/,"")+": ":"")+m[1].trim()}
@@ -775,6 +790,54 @@ function vFlash(){const all=fcAll(),un=fcUnlocked(),due=fcDue(),nq=qzAll().lengt
   '<div class="row"><button class="btn pri" data-act="fcOpen">Revisar flashcards</button><button class="btn" data-act="anki">Exportar para o Anki</button></div><p class="small muted" style="margin:0">Revisão espaçada como a do Anki: Errei volta hoje, Difícil volta antes, Bom no intervalo normal, Fácil demora mais. Toque em ✎ para corrigir um cartão. No Anki: Arquivo › Importar (separado por tabulação).</p>'+
   '<section class="card" id="errList"><h3>Questões que errei ('+errs.length+')</h3><div class="list">'+(errs.length?errs.map(q=>{const inC=REC("erros").some(e=>e.qk===q.k&&!e.done);return '<div class="item"><div class="grow"><div class="sj">'+esc(topLabel(q.id)||("S"+q.n))+'</div><div class="small">'+esc(q.e.slice(0,140))+(q.e.length>140?'…':'')+'</div>'+(inC?'<span class="small" style="color:var(--ok)">no caderno de erros</span>':'')+'</div><div class="stack" style="gap:4px"><button class="btn sm" data-act="qzOne" data-k="'+q.k+'">Refazer</button><button class="btn sm ghost" data-act="errOpen" data-k="'+q.k+'">Detalhes'+(inC?'':' / enviar')+'</button></div></div>'}).join(""):'<p class="small muted">Nenhuma por enquanto.</p>')+'</div>'+(errs.length?'<button class="btn sm" data-act="qzErrs">Refazer todas as que errei</button>':'')+'</section>'+
   '<section class="card"><h3>Questões por sessão</h3><div class="list">'+Object.keys(QZ()).map(Number).sort((a,b)=>a-b).filter(n=>(QZ()[n].questoes||[]).length).map(n=>{const s=D.sessions.find(x=>x.n===n)||{};return '<div class="item"><div class="grow"><div class="sj">'+esc(subName(s.m||"")||s.f||"")+' · S'+n+'</div><div class="small">'+esc((s.t||"").slice(0,110))+'</div></div><button class="btn sm" data-act="qzSess" data-n="'+n+'">'+((QZ()[n].questoes||[]).length)+' questões</button></div>'}).join("")+'</div></section>'}
+/* ================= extras: domínio, simulado, erros, feynman, grupo, semana, pomodoro ================= */
+const QA=()=>{const d=doc("qa");d.l=d.l||[];return d.l}; // [k,date,ok]
+function qaLog(q,ok){QA().push([q.k,today(),ok?1:0,q.id||""]);save("qa")}
+function domStats(){const by={};QA().forEach(([k,dt,ok,id])=>{if(!id)return;const s=by[id]=by[id]||{n:0,ok:0,n30:0,ok30:0,nOld:0,okOld:0};s.n++;s.ok+=ok;if(dt>=addD(today(),-30)){s.n30++;s.ok30+=ok}else{s.nOld++;s.okOld+=ok}});return by}
+function vSimulado(){const c=CFG(),n=simBuild().length,eb=errBattery().length;return '<h2>Simulado e baterias</h2><section class="card stack"><h3 style="margin:0">Simulado cronometrado</h3><p class="small" style="margin:0">'+n+' questões na proporção da prova (por matéria), '+Math.round(n*(c.simMin||3))+' minutos. Sem gabarito até entregar; no fim, nota por matéria e comparação com a nota de corte.</p><div class="form"><label class="f">Minutos por questão<input type="number" step="0.5" min="1" value="'+(c.simMin||3)+'" data-chg="cfgN" data-k="simMin"></label><label class="f">Nota de corte (% de acerto)<input type="number" min="0" max="100" value="'+(c.corte||"")+'" data-chg="cfgN" data-k="corte"></label></div><button class="btn pri" data-act="simGo">Começar simulado</button></section><section class="card stack"><h3 style="margin:0">Bateria dos meus erros</h3><p class="small" style="margin:0">Até 20 questões dos assuntos marcados em vermelho e amarelo no caderno de erros ('+eb+' disponíveis agora).</p><button class="btn" data-act="errBat">Fazer a bateria</button></section>'}
+function vDominio(){const st=domStats(),ids=Object.keys(st);
+  if(!ids.length)return '<h2>Mapa de domínio</h2><p class="small muted">Resolva questões no app para ver aqui o seu % de acerto em cada assunto do edital.</p>';
+  const bySub={};ids.forEach(id=>{const t=TOP[id];if(!t)return;(bySub[t.s]=bySub[t.s]||[]).push([t,st[id]])});
+  const col=p=>p>=80?'var(--ok)':p>=60?'var(--warn)':'var(--bad)';
+  return '<h2>Mapa de domínio</h2><p class="small muted" style="margin:0">% de acerto por assunto. Verde ≥ 80%, amarelo 60–79%, vermelho abaixo de 60%. A seta compara os últimos 30 dias com antes.</p>'+Object.keys(bySub).map(s=>{const L=bySub[s],n=L.reduce((a,x)=>a+x[1].n,0),ok=L.reduce((a,x)=>a+x[1].ok,0);return '<section class="card"><div class="row between"><h3 style="margin:0">'+esc(subName(s))+'</h3><span class="chip" style="color:'+col(pct(ok,n))+'">'+pct(ok,n)+'% ('+n+')</span></div><div class="list">'+L.sort((a,b)=>pct(a[1].ok,a[1].n)-pct(b[1].ok,b[1].n)).map(([t,x])=>{const p=pct(x.ok,x.n),tr=x.nOld&&x.n30?(pct(x.ok30,x.n30)-pct(x.okOld,x.nOld)):null;return '<div class="item"><div class="grow small">'+esc(t.n+" "+t.t)+'</div><span class="small muted">'+x.n+'q</span>'+(tr!==null?'<span class="small" style="color:'+(tr>=0?'var(--ok)':'var(--bad)')+'">'+(tr>=0?'▲':'▼')+Math.abs(tr)+'</span>':'')+'<b class="num" style="color:'+col(p)+'">'+p+'%</b></div>'}).join("")+'</div></section>'}).join("")}
+/* baterias dos erros */
+function errBattery(){const L=REC("erros").filter(e=>!e.done&&(e.sem==="vermelho"||e.sem==="amarelo"));const all=qzAll(),ids=new Set();L.forEach(e=>{const q=all.find(x=>x.k===e.qk);if(q&&q.id)ids.add(q.id)});
+  const pool=all.filter(q=>ids.has(q.id)),seen=new Set();return pool.sort(()=>Math.random()-.5).filter(q=>!seen.has(q.k)&&seen.add(q.k)).slice(0,20)}
+/* simulado */
+function simBuild(){const all=qzAll(),out=[];D.subjects.forEach(s=>{const pool=all.filter(q=>(TOP[q.id]||{}).s===s.key).sort(()=>Math.random()-.5);out.push(...pool.slice(0,s.q||10))});return out}
+function simStart(){const qs=simBuild();if(!qs.length){toast("Ainda não há questões suficientes.");return}const c=CFG(),min=Math.round(qs.length*(c.simMin||3));S.sim={qs,ans:{},i:0,end:Date.now()+min*60000,min};simSheet()}
+function simSheet(){const z=S.sim;if(!z)return;const left=Math.max(0,z.end-Date.now());if(!left){simFinish();return}const q=z.qs[z.i];
+  openSheet('<div class="row between"><h3 style="margin:0">Simulado</h3><span class="chip num" id="simClock">'+fmtClock(left)+'</span></div><div class="small"><b>'+esc(subName((TOP[q.id]||{}).s||""))+'</b> · questão '+(z.i+1)+' de '+z.qs.length+' · '+Object.keys(z.ans).length+' respondidas</div><div class="card">'+esc(q.e)+'</div><div class="list">'+q.alts.map((a,i)=>'<button class="btn" style="text-align:left;white-space:normal;'+(z.ans[z.i]===i?'border-color:var(--acc);font-weight:700':'')+'" data-act="simPick" data-i="'+i+'">'+(q.alts.length>2?String.fromCharCode(65+i)+') ':'')+esc(a)+'</button>').join("")+'</div><div class="row"><button class="btn" data-act="simNav" data-d="-1"'+(z.i?'':' disabled')+'>Anterior</button><button class="btn" data-act="simNav" data-d="1"'+(z.i+1<z.qs.length?'':' disabled')+'>Próxima</button><button class="btn pri" data-act="simEnd">Entregar</button></div><p class="small muted" style="margin:0">Sem gabarito durante a prova. Nota no fim, por matéria.</p>')}
+function simFinish(){const z=S.sim;if(!z)return;S.sim=null;const by={};z.qs.forEach((q,i)=>{const s=(TOP[q.id]||{}).s||"";const b=by[s]=by[s]||{n:0,ok:0};b.n++;const ok=z.ans[i]===q.c;if(ok)b.ok++;if(z.ans[i]!==undefined){qaLog(q,ok);if(!ok){QE()[q.k]={date:today(),pick:z.ans[i],n:q.n}}}});save("qerr");
+  const n=z.qs.length,ok=Object.values(by).reduce((a,b)=>a+b.ok,0),c=CFG(),nota=Math.round(ok*125/n)/10,corte=+c.corte||0;
+  REC("q").push({id:uid(),date:today(),m:"",tipo:"Simulado",banca:"Azimute",tot:n,ok});save("q");
+  openSheet('<h3>Resultado do simulado</h3><p><b class="num">'+ok+' de '+n+'</b> ('+pct(ok,n)+'%) · nota proporcional <b>'+nota+'</b> de 12,5 por matéria'+(corte?' · nota de corte '+corte+'% → <b style="color:'+(pct(ok,n)>=corte?'var(--ok)':'var(--bad)')+'">'+(pct(ok,n)>=corte?'acima':'abaixo')+'</b>':'')+'</p><div class="list">'+Object.keys(by).map(s=>'<div class="item"><div class="grow">'+esc(subName(s))+'</div><b class="num">'+by[s].ok+'/'+by[s].n+'</b><span class="small">'+pct(by[s].ok,by[s].n)+'%</span></div>').join("")+'</div><p class="small muted">As erradas foram para "Questões que errei". A nota de corte você ajusta na tela do simulado.</p><div class="row"><button class="btn pri" data-act="closeSheet">Fechar</button></div>');render()}
+setInterval(()=>{if(S.sim){const el=$("#simClock");const left=S.sim.end-Date.now();if(left<=0)simFinish();else if(el)el.textContent=fmtClock(left)}},1000);
+/* lei seca ativa */
+const LSABBR={cf:["CF"],cp:["CP","Código Penal"],cpp:["CPP"],cpm:["CPM"],cppm:["CPPM"],eca:["ECA"],lep:["LEP"],cc:["CC","Código Civil"],cdc:["CDC"],lindb:["LINDB"],cpc:["CPC"]};
+function lsQuiz(fromP,toP){const F=lsFlat(),LS=D.ls,want=[];for(let i=fromP;i<toP&&i<F.length;i++){const d=LS[F[i].di];const num=parseInt(F[i].lab.replace(/\D/g,""),10);if(num)want.push([d,num])}
+  const nums=s=>(s.match(/arts?\.\s*([\d\.]+)/gi)||[]).map(x=>parseInt(x.replace(/\D/g,""),10));
+  return qzAll().filter(q=>{const t=(q.coment||"")+" "+q.e;const ns=nums(t);return want.some(([d,n])=>ns.includes(n)&&((LSABBR[d.k]||[d.n.split(" (")[0]]).some(a=>t.includes(a))))}).sort(()=>Math.random()-.5).slice(0,5)}
+/* feynman */
+const FEY=()=>{const d=doc("fey");d.l=d.l||{};return d.l};
+const claudeLink=txt=>"https://claude.ai/new?q="+encodeURIComponent(txt.slice(0,6000));
+function feySheet(id){const t=TOP[id],f=FEY()[id]||{};S.feyId=id;openSheet('<h3>Explique com suas palavras</h3><div class="small"><b>'+esc(topLabel(id))+'</b></div><p class="small muted" style="margin:0">Técnica Feynman: escreva como se ensinasse a um colega, sem olhar o material. Depois toque em "Corrigir" para o Claude apontar as lacunas.</p><textarea id="feyTxt" rows="9" style="width:100%">'+esc(f.txt||"")+'</textarea><div class="row"><button class="btn pri" data-act="feySave">Salvar</button><a class="btn" id="feyGo" href="#" data-act="feyFix" target="_blank" rel="noopener">Corrigir com o Claude</a><button class="btn ghost" data-act="closeSheet">Fechar</button></div>'+(f.date?'<p class="small muted">Última versão: '+fdy(f.date)+'</p>':''))}
+/* discursivas para correção */
+const discPrompt=(tema,txt,tipo)=>"Você é examinador do concurso CSPM 2027 (Capitão da Brigada Militar do RS). Corrija a "+(tipo||"discursiva")+" abaixo como a banca corrigiria: nota de 0 a 10 com justificativa, conteúdo jurídico (com artigos e jurisprudência que faltaram), estrutura, clareza, gramática, e uma versão-modelo resumida.\n\nTema/enunciado: "+tema+"\n\nMinha resposta:\n"+txt;
+/* grupo de sábado */
+const nextSat=()=>{let d=today();while(new Date(pd(d)).getUTCDay()!==6)d=addD(d,1);return d};
+function grupoCard(){const G=REC("grupo"),sat=nextSat(),g=G.find(x=>x.date===sat);if(diff(today(),sat)>3&&!g)return "";return '<section class="card stack" style="border-left:4px solid var(--q)"><div class="row between"><h3 style="margin:0">Grupo de estudos · sábado '+fd(sat)+'</h3><button class="btn sm" data-act="maisSub" data-v="grupo">Abrir</button></div>'+(g?'<div class="small"><b>Oral:</b> '+esc(g.oral||"—")+'</div><div class="small"><b>Discursiva:</b> '+esc(g.disc||"—")+'</div>':'<div class="small muted">Cadastre os temas desta semana para se preparar.</div>')+'</section>'}
+function vGrupo(){const G=REC("grupo").slice().sort((a,b)=>b.date.localeCompare(a.date)),sat=nextSat();
+  return '<h2>Grupo de estudos (sábado)</h2><p class="small muted" style="margin:0">Uma questão oral e uma discursiva por semana. Cadastre os temas para o app lembrar você durante a semana.</p><section class="card stack"><div class="form"><label class="f">Sábado<input type="date" id="gD" value="'+sat+'"></label><label class="f wide">Tema da oral<input type="text" id="gO"></label><label class="f wide">Tema da discursiva<input type="text" id="gDi"></label><label class="f wide">Material / anotações de preparo<textarea id="gN" rows="3"></textarea></label></div><button class="btn pri" data-act="grupoAdd">Salvar semana</button></section><div class="list">'+G.map(g=>'<div class="item card"><div class="grow"><b>'+fdy(g.date)+'</b><div class="small"><b>Oral:</b> '+esc(g.oral||"—")+'</div><div class="small"><b>Discursiva:</b> '+esc(g.disc||"—")+'</div>'+(g.notas?'<div class="small muted">'+esc(g.notas)+'</div>':'')+'<div class="row"><a class="btn sm" target="_blank" rel="noopener" href="'+esc(claudeLink("Monte um roteiro de preparo para a questão oral e para a discursiva do meu grupo de estudos do concurso CSPM 2027 (Capitão BM/RS). Para cada tema: pontos que a banca espera, artigos de lei, jurisprudência, estrutura da resposta e 3 perguntas que podem cair.\n\nOral: "+(g.oral||"")+"\nDiscursiva: "+(g.disc||"")))+'">Preparar com o Claude</a></div></div><button class="btn sm ghost" data-act="delRec" data-k="grupo" data-id="'+esc(g.id)+'">'+(S.confirmDel===g.id?"Confirmar":"Apagar")+'</button></div>').join("")+'</div>'}
+function vCorrecao(){const R=REC("corr").slice().reverse();return '<h2>Enviar discursiva para correção</h2><p class="small muted" style="margin:0">Cole o enunciado e a sua resposta. "Corrigir com o Claude" abre a correção já com o padrão da banca. Se escreveu à mão, tire foto e anexe a foto na conversa que abrir.</p><section class="card stack"><div class="form"><label class="f">Tipo<select id="cT"><option>Discursiva</option><option>Oral</option></select></label><label class="f">Matéria<select id="cM">'+subjOptions("",true)+'</select></label><label class="f wide">Enunciado / tema<textarea id="cE" rows="3"></textarea></label><label class="f wide">Minha resposta (ou deixe vazio e anexe a foto no Claude)<textarea id="cR" rows="8"></textarea></label></div><div class="row"><button class="btn pri" data-act="corrGo">Salvar e corrigir com o Claude</button></div></section><div class="list">'+R.map(x=>'<div class="item card"><div class="grow"><b>'+fdy(x.date)+' · '+esc(x.tipo)+' · '+esc(subName(x.m))+'</b><div class="small">'+esc((x.e||"").slice(0,160))+'</div><label class="f">Nota recebida<input type="number" step="0.1" value="'+esc(x.nota||"")+'" data-chg="corrNota" data-id="'+esc(x.id)+'" style="width:90px"></label><a class="btn sm" target="_blank" rel="noopener" href="'+esc(claudeLink(discPrompt(x.e||"",x.r||"(resposta em foto anexa)",x.tipo)))+'">Corrigir de novo</a></div><button class="btn sm ghost" data-act="delRec" data-k="corr" data-id="'+esc(x.id)+'">'+(S.confirmDel===x.id?"Confirmar":"Apagar")+'</button></div>').join("")+'</div>'}
+/* atalhos Google */
+function vGoogle(){const L=[["Pasta dos cadernos (Drive)","https://drive.google.com/drive/folders/1yntXsVkwxTzTaP-2Q_claJBARoy-gP02"],["CAP PACHECO (Drive)","https://drive.google.com/drive/folders/1X7k_ilS_TKO0gYRbEPqApgmsbEl1knnc"],["NotebookLM","https://notebooklm.google.com/"],["Gemini","https://gemini.google.com/"],["Google Drive","https://drive.google.com/"],["Claude","https://claude.ai/"]];
+  return '<h2>Atalhos Google e Claude</h2><p class="small muted" style="margin:0">Abrem na sua conta Google já conectada no navegador do aparelho.</p><div class="list">'+L.map(l=>'<a class="item card" href="'+l[1]+'" target="_blank" rel="noopener" style="text-decoration:none"><div class="grow"><b>'+esc(l[0])+'</b></div><span>↗</span></a>').join("")+'</div>'}
+/* painel semanal */
+function weekCard(){const T=today(),from=addD(T,-6),L=allLog().filter(e=>e.date>=from&&e.date<=T),min=L.reduce((a,e)=>a+(+e.min||0),0),Q=REC("q").filter(r=>r.date>=from),qt=Q.reduce((a,r)=>a+(+r.tot||0),0),qo=Q.reduce((a,r)=>a+(+r.ok||0),0);
+  let planned=0,met=0,days=0;for(let i=0;i<7;i++){const d=addD(from,i),h=hoursOf(d);if(h>0){days++;planned+=h*60;const m=minutesOn(d);if(m>=h*60*.8)met++}}
+  const byEsc={};for(let i=0;i<7;i++){const d=addD(from,i),e=escById(escOf(d));const k=(e&&e.nome||"").split(" ")[0]||"—";byEsc[k]=(byEsc[k]||0)+minutesOn(d)}
+  return '<section class="card stack"><h3 style="margin:0">Últimos 7 dias</h3><div class="grid2"><div class="kpi"><span class="lbl">Horas estudadas</span><b class="num">'+hm(min)+'</b><span class="small muted">de '+hm(planned)+' planejadas</span></div><div class="kpi"><span class="lbl">Questões</span><b class="num">'+qt+'</b><span class="small muted">'+(qt?pct(qo,qt)+'% de acerto':'—')+'</span></div><div class="kpi"><span class="lbl">Dias com meta cumprida</span><b class="num">'+met+'/'+days+'</b><span class="small muted">≥ 80% das horas do dia</span></div><div class="kpi"><span class="lbl">Por escala</span><span class="small">'+Object.entries(byEsc).map(([k,v])=>esc(k)+': '+hm(v)).join(" · ")+'</span></div></div></section>'}
 function vBackup(){
   return '<h2>Conta e backup</h2>'+acctCard()+'<section class="card stack"><p class="small" style="margin:0">'+(AB?'Neste app do celular, seu progresso fica salvo só neste aparelho. Para levar para o site (ou do site para cá), exporte aqui e importe lá. ':'Seu progresso fica salvo na nuvem do Claude (privado, só você vê) e também neste aparelho. Para passar para o app do celular, exporte aqui e importe lá.')+' Exporte também um arquivo de segurança de vez em quando.</p><div class="row"><button class="btn pri" data-act="export">Exportar meus dados (.json)</button>'+(AB?'<button class="btn" data-act="androidImport">Importar backup</button>':'<label class="btn">Importar backup<input type="file" accept="application/json,.json" id="imp" data-chg="import" hidden></label>')+'</div><p class="small muted" style="margin:0">Situação da nuvem: '+({cloud:"sincronizado",loading:"conectando",slow:"sem resposta da nuvem ainda",err:"erro de conexão",local:"indisponível nesta visualização"}[S.dbState])+'.</p></section>';
 }
@@ -802,6 +865,15 @@ function studyToggle(id,on){
   if(on){const p=P(id);if(!p.first)setP(id,{first:today()})}else setP(id,{first:undefined,rev:undefined});
 }
 const ACT={
+  simGo:()=>simStart(),simPick:el=>{S.sim.ans[S.sim.i]=+el.dataset.i;if(S.sim.i+1<S.sim.qs.length)S.sim.i++;simSheet()},simNav:el=>{S.sim.i+=+el.dataset.d;simSheet()},simEnd:()=>simFinish(),
+  errBat:()=>qzStart(errBattery(),"Bateria dos erros"),
+  lsQz:el=>qzStart(lsQuiz(+el.dataset.f,+el.dataset.t),"Lei seca ativa"),
+  fey:el=>feySheet(el.dataset.id),
+  feySave:()=>{FEY()[S.feyId]={txt:$("#feyTxt").value,date:today()};save("fey");toast("Explicação salva.")},
+  feyFix:el=>{const txt=$("#feyTxt").value.trim();if(!txt){toast("Escreva sua explicação primeiro.");return}FEY()[S.feyId]={txt,date:today()};save("fey");const u=claudeLink("Sou candidato ao CSPM 2027 (Capitão BM/RS). Usei a técnica Feynman: corrija minha explicação sobre \""+topLabel(S.feyId)+"\". Aponte erros, lacunas e o que a banca cobra que ficou de fora, com artigos de lei. Seja direto.\n\nMinha explicação:\n"+txt);if(AB){location.href=u}else window.open(u,"_blank")},
+  grupoAdd:()=>{const r={id:uid(),date:$("#gD").value||nextSat(),oral:$("#gO").value.trim(),disc:$("#gDi").value.trim(),notas:$("#gN").value.trim()};if(!r.oral&&!r.disc){toast("Escreva pelo menos um tema.");return}REC("grupo").push(r);save("grupo");toast("Semana salva.");render()},
+  corrGo:()=>{const r={id:uid(),date:today(),tipo:$("#cT").value,m:$("#cM").value,e:$("#cE").value.trim(),r:$("#cR").value.trim()};if(!r.e){toast("Escreva o enunciado ou tema.");return}REC("corr").push(r);save("corr");const u=claudeLink(discPrompt(r.e,r.r||"(resposta em foto anexa)",r.tipo));if(AB)location.href=u;else window.open(u,"_blank");render()},
+  maisSub:el=>{S.view="mais";S.maisSub=el.dataset.v;render()},
   adv:()=>{const T=today(),d=DAYS()[T]=DAYS()[T]||{};d.adv=(d.adv||0)+1;save("days");toast("Próxima sessão trazida para hoje.");render()},
   advUndo:()=>{const d=DAYS()[today()];if(d&&d.adv){d.adv--;save("days");render()}},
   lsMore:()=>{S.lsMore=true;render()},
@@ -817,7 +889,7 @@ const ACT={
   qzToday:el=>qzStart(qzFor(el.dataset.ns.split(",").map(Number)),"Questões de hoje"),
   qzOne:el=>qzStart(qzAll().filter(q=>q.k===el.dataset.k),"Refazer"),
   qzErrs:()=>{const L=QE();qzStart(qzAll().filter(q=>L[q.k]&&!L[q.k].ok),"Refazer as que errei")},
-  qzPick:el=>{const z=S.qz;if(!z||z.pick!==null)return;const q=z.qs[z.i];z.pick=+el.dataset.i;S.errSem="";S.errMot="";if(z.pick===q.c){z.ok++;if(QE()[q.k]){QE()[q.k].ok=today();save("qerr")}}else{QE()[q.k]={date:today(),pick:z.pick,n:q.n};save("qerr")}qzSheet()},
+  qzPick:el=>{const z=S.qz;if(!z||z.pick!==null)return;const q=z.qs[z.i];z.pick=+el.dataset.i;S.errSem="";S.errMot="";qaLog(q,z.pick===q.c);if(z.pick===q.c){z.ok++;if(QE()[q.k]){QE()[q.k].ok=today();save("qerr")}}else{QE()[q.k]={date:today(),pick:z.pick,n:q.n};save("qerr")}qzSheet()},
   qzF:()=>{S.qz.showF=!S.qz.showF;qzSheet()},
   qzNext:()=>{const z=S.qz;z.i++;z.pick=null;z.showF=false;qzSheet()},
   qzStop:()=>{S.qz=null;closeSheet()},
@@ -838,7 +910,7 @@ const ACT={
   timer:()=>timerSheet(),
   closeSheet:(el,ev)=>{if(ev.target===el||el.tagName==="BUTTON")closeSheet()},
   study:el=>{studyToggle(el.dataset.id,el.checked);toast(el.checked?"Marcado como estudado hoje. R1 em "+CFG().iv[0]+" dias.":"Desmarcado.");render()},
-  sessDone:el=>{const n=+el.dataset.n,ps=PROG().s;if(ps[n]&&ps[n].done)delete ps[n];else ps[n]={done:today()};save("prog");render()},
+  sessDone:el=>{const n=+el.dataset.n,ps=PROG().s;if(ps[n]&&ps[n].done)ps[n]={_m:Date.now()};else ps[n]={done:today(),_m:Date.now()};save("prog");render()},
   okVi:el=>{studyToggle(el.dataset.id,true);toast("Aula vista. R1 em "+CFG().iv[0]+" dias.");render()},
   half:el=>{const id=el.dataset.id;setP(id,{part:P(id).part?undefined:today()});toast(P(id).part?"Parte 1 registrada. O resto volta no próximo dia, com metade do tempo.":"Parte desmarcada.");render()},
   wkStep:el=>{const W=PROG().w=PROG().w||{},T=today(),st=W[T]=W[T]||[];st[+el.dataset.i]=el.checked?1:0;save("prog");render()},
@@ -869,12 +941,13 @@ const ACT={
     if(id)removeLog(id);addLog(e);closeSheet();toast("Registro salvo.");render()},
   delLog:el=>{const id=el.dataset.id;if(S.confirmDel!==id){S.confirmDel=id;logSheet(id);return}removeLog(id);S.confirmDel=null;closeSheet();toast("Registro apagado.");render()},
   startTimer:el=>{const t=TM();if(!t.run&&!(t.acc>0)){t.m=el.dataset.s||t.m||"";t.b=el.dataset.b||"lei"}timerSheet()},
-  tmStart:()=>{const t=TM();t.m=$("#tmM").value;t.b=$("#tmB").value;t.txt=$("#tmTxt").value;t.run=true;t.start=Date.now();t.day=t.day||today();t.ini=t.ini||new Date().toTimeString().slice(0,5);save("timer");wakeOn();AB&&AB.keepScreenOn(true);timerSheet();tickTimer()},
+  tmStart:()=>{const t=TM();t.m=$("#tmM").value;t.b=$("#tmB").value;t.txt=$("#tmTxt").value;delete t.brk;t.run=true;t.start=Date.now();t.day=t.day||today();t.ini=t.ini||new Date().toTimeString().slice(0,5);save("timer");wakeOn();AB&&AB.keepScreenOn(true);timerSheet();tickTimer()},
+  tmPomo:el=>{const t=TM();t.pomo=el.checked;if(!t.pomo){delete t.brk}save("timer");timerSheet()},
   tmPause:()=>{const t=TM();t.acc=tElapsed();t.run=false;save("timer");AB&&AB.keepScreenOn(false);timerSheet();tickTimer()},
   tmStop:()=>{const t=TM(),ms=tElapsed(),min=Math.max(1,Math.round(ms/60000));const date=t.day||today();
     addLog({id:uid(),date,esc:escOf(date),ini:t.ini||"",fim:new Date().toTimeString().slice(0,5),min,m:$("#tmM").value,kind:$("#tmB").value,txt:$("#tmTxt").value.trim(),obs:"cronômetro"});
-    S.docs.timer={m:t.m,b:t.b};save("timer");try{wake&&wake.release()}catch(e){}AB&&AB.keepScreenOn(false);closeSheet();toast(hm(min)+" salvos no registro.");render();tickTimer()},
-  tmReset:()=>{const t=TM();S.docs.timer={m:t.m,b:t.b};save("timer");timerSheet();tickTimer()},
+    S.docs.timer={m:t.m,b:t.b,pomo:t.pomo};save("timer");try{wake&&wake.release()}catch(e){}AB&&AB.keepScreenOn(false);closeSheet();toast(hm(min)+" salvos no registro.");render();tickTimer()},
+  tmReset:()=>{const t=TM();S.docs.timer={m:t.m,b:t.b,pomo:t.pomo};save("timer");timerSheet();tickTimer()},
   quickQ:el=>{openSheet('<div class="stack"><h3>Registrar questões de hoje</h3><div class="form"><label class="f">Matéria<select id="qqM">'+subjOptions(el.dataset.s,true)+'</select></label><label class="f">Total<input type="number" id="qqT" min="0"></label><label class="f">Acertos<input type="number" id="qqO" min="0"></label><label class="f">Banca<input type="text" id="qqB"></label></div><div class="row"><button class="btn pri" data-act="saveQQ">Salvar</button><button class="btn ghost" data-act="closeSheet">Cancelar</button></div></div>')},
   saveQQ:()=>{const r={id:uid(),date:today(),m:$("#qqM").value,tipo:"Diária",banca:$("#qqB").value,tot:+$("#qqT").value||0,ok:+$("#qqO").value||0};if(!r.tot){toast("Informe o total de questões.");return}REC("q").push(r);save("q");closeSheet();toast("Questões registradas: "+pct(r.ok,r.tot)+"% de acerto.");render()},
   addRec:el=>{const k=el.dataset.k,F={q:QF,erros:EF,disc:DF,info:IF}[k],r={id:uid()};F.forEach(f=>{const v=$("#f_"+f[0]).value;r[f[0]]=f[2]==="number"?(+v||0):v.trim()});if(k==="erros"&&!r.re)r.re=addD(r.date||today(),7);REC(k).push(r);save(k);toast("Salvo.");render()},
@@ -898,6 +971,7 @@ window.__androidMsg=m=>toast(m);
 ACT.androidImport=()=>{AB&&AB.pickFile()};
 window.__androidBack=()=>{if($("#layer").innerHTML){closeSheet();return}if(S.sub){S.sub=null;render();return}if(S.maisSub){S.maisSub=null;render();return}if(S.view!=="hoje"){S.view="hoje";render();window.scrollTo(0,0);return}AB&&AB.exit()};
 const CHG={
+  corrNota:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);if(x){x.nota=el.value;save("corr")}},
   errMot:el=>{S.errMot=el.value;const m=MOT.find(x=>x[0]===el.value);if(m)S.errSem=m[1];S.qz?qzSheet():errSheet(S.errK)},
   dayH:el=>{const d=el.dataset.d,o=Object.assign({},DAYS()[d]);if(el.value===""){delete o.h;delete o.off}else{o.h=+el.value;if(+el.value>0)delete o.off}if(Object.keys(o).length)DAYS()[d]=o;else delete DAYS()[d];save("days");render()},
   dayEsc:el=>{const d=el.dataset.d,o=Object.assign({},DAYS()[d]);delete o.esc;DAYS()[d]=o;const def=escOf(d);if(el.value!==def)o.esc=el.value;if(!Object.keys(o).length)delete DAYS()[d];save("days");render()},
@@ -946,10 +1020,12 @@ let softT;
 function softRender(){clearTimeout(softT);softT=setTimeout(()=>{const a=document.activeElement;if(a&&$("#main").contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)){softRender();return}if($("#layer").innerHTML&&!$("#bigClock")&&!$("#gres"))return;render()},350)}
 let lastDay=today();
 setInterval(()=>{if(today()!==lastDay){lastDay=today();render()}},60000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&TM().run)wakeOn()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&TM().run)wakeOn();if(document.hidden)flushAll()});
+window.addEventListener("pagehide",flushAll);
+function flushAll(){for(const k in S.dirty)if(S.dirty[k]){clearTimeout(saveT[k]);flush(k)}}
 
 async function boot(){
-  const cached=lsGet(LSK);if(cached)S.docs=cached;
+  const cached=lsGet(LSK);if(cached){S.docs=cached;(lsGet(LSK+"-dirty")||[]).forEach(k=>{if(k in cached)S.dirty[k]=true})}
   const ui=lsGet(LSK+"-ui");if(ui&&ui.view)S.view=ui.view;
   connectDb();
   try{if(window.__APP_DATA)D=window.__APP_DATA;else{const r=await fetch("data.json");D=await r.json()}}catch(e){$("#main").innerHTML='<div class="card">Não consegui carregar o edital (data.json). Recarregue a página.</div>';return}

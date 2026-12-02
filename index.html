@@ -843,7 +843,16 @@ function lsQuiz(fromP,toP){const F=lsFlat(),LS=D.ls,want=[];for(let i=fromP;i<to
 /* feynman */
 const FEY=()=>{const d=doc("fey");d.l=d.l||{};return d.l};
 const claudeLink=txt=>"https://claude.ai/new?q="+encodeURIComponent(txt.slice(0,6000));
-function feySheet(id){const t=TOP[id],f=FEY()[id]||{};S.feyId=id;openSheet('<h3>Explique com suas palavras</h3><div class="small"><b>'+esc(topLabel(id))+'</b></div><p class="small muted" style="margin:0">Técnica Feynman: escreva como se ensinasse a um colega, sem olhar o material. Depois toque em "Corrigir" para o Claude apontar as lacunas.</p><textarea id="feyTxt" rows="9" style="width:100%">'+esc(f.txt||"")+'</textarea><div class="row"><button class="btn pri" data-act="feySave">Salvar</button><a class="btn" id="feyGo" href="#" data-act="feyFix" target="_blank" rel="noopener">Corrigir com o Claude</a><button class="btn ghost" data-act="closeSheet">Fechar</button></div>'+(f.date?'<p class="small muted">Última versão: '+fdy(f.date)+'</p>':''))}
+function feyQs(id){const t=TOP[id]||{},nm=(t.t||topLabel(id)).replace(/\.$/,"").slice(0,140),out=[];
+  fcAll().filter(c=>c.id===id).slice(0,2).forEach(c=>{const q=c.f.replace(/^[^:]{0,80}:\s*/,"");out.push(q.charAt(0).toUpperCase()+q.slice(1))});
+  const g=["Explique \""+nm+"\" com suas palavras: o que é, para que serve e qual a base legal (artigos).","Quais são os requisitos, elementos ou espécies? Dê um exemplo prático, de preferência na rotina do CBMRS.","Onde a banca costuma pegar o candidato nesse tema (exceções, prazos, entendimento do STF/STJ)?"];
+  for(const q of g){if(out.length>=3)break;out.push(q)}return out.slice(0,3)}
+function feySheet(id){const t=TOP[id],f=FEY()[id]||{},qs=feyQs(id),dr=S.feyDraft&&S.feyDraft.id===id?S.feyDraft.txt:null;S.feyId=id;
+  openSheet('<h3>Explique com suas palavras</h3><div class="small"><b>'+esc(topLabel(id))+'</b></div><p class="small muted" style="margin:0">Técnica Feynman: responda sem olhar o material, como se ensinasse a um colega. Escreva aqui ou no tablet (foto, print ou PDF). Depois toque em "Corrigir".</p>'+
+  '<div class="card" style="padding:10px"><b class="small">Perguntas para discorrer</b><ol class="small" style="margin:6px 0 0;padding-left:20px">'+qs.map(q=>'<li>'+esc(q)+'</li>').join("")+'</ol></div>'+
+  '<textarea id="feyTxt" rows="8" style="width:100%" placeholder="Sua explicação (opcional se enviar foto ou PDF)">'+esc(dr!==null?dr:(f.txt||""))+'</textarea>'+
+  '<div class="row" style="gap:8px;align-items:center">'+(AB?'<button class="btn" data-act="feyPick">📎 Foto, print ou PDF</button>':'<label class="btn">📎 Foto, print ou PDF<input type="file" accept="image/*,application/pdf" data-chg="feyFile" hidden></label>')+(S.feyFile?'<span class="chip ok">'+esc(S.feyFile.name)+'</span><button class="btn sm ghost" data-act="feyUnpick">remover</button>':f.f?'<span class="chip">📎 '+esc(f.f.name)+' (salvo)</span>':'')+'</div>'+
+  '<div class="row"><button class="btn pri" data-act="feyFix">Salvar e corrigir com o Claude</button><button class="btn" data-act="feySave">Só salvar</button><button class="btn ghost" data-act="closeSheet">Fechar</button></div>'+(f.date?'<p class="small muted">Última versão: '+fdy(f.date)+'</p>':''))}
 /* discursivas para correção */
 const discPrompt=(tema,txt,tipo)=>"Você é examinador do concurso CSPM 2027 (Capitão da Brigada Militar do RS). Corrija a "+(tipo||"discursiva")+" abaixo como a banca corrigiria: nota de 0 a 10 com justificativa, conteúdo jurídico (com artigos e jurisprudência que faltaram), estrutura, clareza, gramática, e uma versão-modelo resumida.\n\nTema/enunciado: "+tema+"\n\nMinha resposta:\n"+txt;
 /* grupo de sábado */
@@ -926,12 +935,17 @@ async function fileGet(id){let f=null;try{f=await idbDo("readonly",st=>st.get(id
 function b64Blob(f){const bin=atob(f.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:f.mime})}
 function shrinkImg(f){return new Promise(ok=>{if(!/^image\//.test(f.mime)||f.b64.length<600000)return ok(f);const im=new Image();im.onload=()=>{const k=Math.min(1,1800/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);const d=c.toDataURL("image/jpeg",0.8);ok({name:f.name.replace(/\.\w+$/,"")+".jpg",mime:"image/jpeg",b64:d.split(",")[1]})};im.onerror=()=>ok(f);im.src="data:"+f.mime+";base64,"+f.b64})}
 async function corrAttach(f){if(!f||!f.b64){toast("Não consegui ler o arquivo.");return}if(!/^image\/|pdf/.test(f.mime||"")){toast("Use uma foto (JPG, PNG) ou um PDF.");return}
+  if(S.fileTarget==="fey"){f=await shrinkImg(f);if(f.b64.length>6e6){toast("Arquivo grande demais (máx. ~4 MB).");return}S.feyFile=f;feySheet(S.feyId);toast("Arquivo carregado: "+f.name);return}
   S.cd={t:$("#cT")&&$("#cT").value,m:$("#cM")&&$("#cM").value,e:$("#cE")&&$("#cE").value,r:$("#cR")&&$("#cR").value};f=await shrinkImg(f);if(f.b64.length>6e6){toast("Arquivo grande demais (máx. ~4 MB). Tire a foto com menos resolução ou divida o PDF.");return}S.corrFile=f;render();toast("Arquivo carregado: "+f.name)}
 window.__onBin=t=>{try{corrAttach(JSON.parse(t))}catch(e){toast("Não consegui ler o arquivo.")}};
 function readInputFile(file){return new Promise(ok=>{const r=new FileReader();r.onload=()=>ok({name:file.name,mime:file.type||(/\.pdf$/i.test(file.name)?"application/pdf":"image/jpeg"),b64:String(r.result).split(",")[1]});r.onerror=()=>ok(null);r.readAsDataURL(file)})}
-async function corrSend(x){const prompt=discPrompt(x.e||"",x.r||("(minha resposta está no arquivo anexo: "+((x.f||{}).name||"foto")+"; transcreva e corrija)"),x.tipo);
-  if(!x.f){const u=claudeLink(prompt);if(AB)location.href=u;else window.open(u,"_blank");return}
-  toast("Preparando o arquivo…");let f=null;try{f=await fileGet(x.id)}catch(e){}if(!f){toast("Não achei o arquivo neste aparelho nem na nuvem.");return}
+async function feyStore(){const id=S.feyId,o={txt:($("#feyTxt")||{}).value||"",date:today()},old=FEY()[id]||{};if(old.f)o.f=old.f;
+  if(S.feyFile){const F=S.feyFile;o.f={name:F.name,mime:F.mime};try{await filePut("fey-"+id,F)}catch(e){toast("O arquivo ficou só neste aparelho (sem conexão).")}S.feyFile=null}
+  S.feyDraft=null;FEY()[id]=o;save("fey")}
+function corrSend(x){return sendWithFile(x.f?x.id:null,discPrompt(x.e||"",x.r||("(minha resposta está no arquivo anexo: "+((x.f||{}).name||"foto")+"; transcreva e corrija)"),x.tipo))}
+async function sendWithFile(fid,prompt){
+  if(!fid){const u=claudeLink(prompt);if(AB)location.href=u;else window.open(u,"_blank");return}
+  toast("Preparando o arquivo…");let f=null;try{f=await fileGet(fid)}catch(e){}if(!f){toast("Não achei o arquivo neste aparelho nem na nuvem.");return}
   if(AB&&AB.shareFile){AB.shareFile(f.name,f.mime,f.b64,prompt);toast("Escolha o Claude (ou Gemini). O pedido também foi copiado: se não aparecer, cole.");return}
   const file=new File([b64Blob(f)],f.name,{type:f.mime});
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text:prompt,title:"Correção de discursiva"});return}}catch(e){if(e&&e.name==="AbortError")return}
@@ -973,13 +987,16 @@ const ACT={
   errBat:()=>qzStart(errBattery(),"Bateria dos erros"),
   lsQz:el=>qzStart(lsQuiz(+el.dataset.f,+el.dataset.t),"Lei seca ativa"),
   fey:el=>feySheet(el.dataset.id),
-  feySave:()=>{FEY()[S.feyId]={txt:$("#feyTxt").value,date:today()};save("fey");toast("Explicação salva.")},
-  feyFix:el=>{const txt=$("#feyTxt").value.trim();if(!txt){toast("Escreva sua explicação primeiro.");return}FEY()[S.feyId]={txt,date:today()};save("fey");const u=claudeLink("Sou candidato ao CSPM 2027 (Capitão BM/RS). Usei a técnica Feynman: corrija minha explicação sobre \""+topLabel(S.feyId)+"\". Aponte erros, lacunas e o que a banca cobra que ficou de fora, com artigos de lei. Seja direto.\n\nMinha explicação:\n"+txt);if(AB){location.href=u}else window.open(u,"_blank")},
+  feySave:async()=>{await feyStore();toast("Explicação salva.");feySheet(S.feyId)},
+  feyFix:async()=>{const txt=$("#feyTxt").value.trim(),id=S.feyId;if(!txt&&!S.feyFile&&!(FEY()[id]||{}).f){toast("Escreva sua explicação ou carregue a foto/PDF.");return}await feyStore();const f=FEY()[id]||{};
+    const p="Sou candidato ao CSPM 2027 (Capitão BM/RS). Usei a técnica Feynman sobre \""+topLabel(id)+"\". Perguntas que eu devia responder:\n"+feyQs(id).map((q,i)=>(i+1)+". "+q).join("\n")+"\n\nCorrija minha resposta: aponte erros, lacunas e o que a banca cobra que ficou de fora, com artigos de lei, e dê uma nota de 0 a 10. Seja direto.\n\nMinha resposta:\n"+(txt||"(está no arquivo anexo, escrito à mão no tablet: transcreva e corrija)");
+    sendWithFile(f.f?"fey-"+id:null,p)},
+  feyPick:()=>{S.fileTarget="fey";S.feyDraft={id:S.feyId,txt:($("#feyTxt")||{}).value||""};AB&&AB.pickBinary&&AB.pickBinary()},feyUnpick:()=>{S.feyDraft={id:S.feyId,txt:$("#feyTxt").value};S.feyFile=null;feySheet(S.feyId)},
   grupoAdd:()=>{const r={id:uid(),date:$("#gD").value||nextSat(),oral:$("#gO").value.trim(),disc:$("#gDi").value.trim(),notas:$("#gN").value.trim()};if(!r.oral&&!r.disc){toast("Escreva pelo menos um tema.");return}REC("grupo").push(r);save("grupo");toast("Semana salva.");render()},
   corrGo:async()=>{const r={id:uid(),date:today(),tipo:$("#cT").value,m:$("#cM").value,e:$("#cE").value.trim(),r:$("#cR").value.trim()};if(!r.e){toast("Escreva o enunciado ou tema.");return}
     const F=S.corrFile;if(F){r.f={name:F.name,mime:F.mime,kb:Math.round(F.b64.length*0.75/1024)};try{await filePut(r.id,F)}catch(e){toast("O arquivo ficou só neste aparelho (sem conexão com a nuvem).")}}
     S.corrFile=null;S.cd=null;REC("corr").push(r);save("corr");render();corrSend(r)},
-  corrPick:()=>{AB&&AB.pickBinary&&AB.pickBinary()},corrUnpick:()=>{S.corrFile=null;render()},
+  corrPick:()=>{S.fileTarget="corr";AB&&AB.pickBinary&&AB.pickBinary()},corrUnpick:()=>{S.corrFile=null;render()},
   corrSend:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);x&&corrSend(x)},corrView:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);x&&corrView(x)},
   maisSub:el=>{S.view="mais";S.maisSub=el.dataset.v;render()},
   adv:()=>{const T=today(),d=DAYS()[T]=DAYS()[T]||{};d.adv=(d.adv||0)+1;save("days");toast("Próxima sessão trazida para hoje.");render()},
@@ -1087,7 +1104,8 @@ window.__androidMsg=m=>toast(m);
 ACT.androidImport=()=>{AB&&AB.pickFile()};
 window.__androidBack=()=>{if($("#layer").innerHTML){closeSheet();return}if(S.sub){S.sub=null;render();return}if(S.maisSub){S.maisSub=null;render();return}if(S.view!=="hoje"){S.view="hoje";render();window.scrollTo(0,0);return}AB&&AB.exit()};
 const CHG={
-  corrFile:el=>{const f=el.files&&el.files[0];if(f)readInputFile(f).then(corrAttach)},
+  corrFile:el=>{S.fileTarget="corr";const f=el.files&&el.files[0];if(f)readInputFile(f).then(corrAttach)},
+  feyFile:el=>{S.fileTarget="fey";S.feyDraft={id:S.feyId,txt:($("#feyTxt")||{}).value||""};const f=el.files&&el.files[0];if(f)readInputFile(f).then(corrAttach)},
   corrNota:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);if(x){x.nota=el.value;save("corr")}},
   errMot:el=>{S.errMot=el.value;const m=MOT.find(x=>x[0]===el.value);if(m)S.errSem=m[1];S.qz?qzSheet():errSheet(S.errK)},
   dayH:el=>{const d=el.dataset.d,o=Object.assign({},DAYS()[d]);if(el.value===""){delete o.h;delete o.off}else{o.h=+el.value;if(+el.value>0)delete o.off}if(Object.keys(o).length)DAYS()[d]=o;else delete DAYS()[d];save("days");render()},

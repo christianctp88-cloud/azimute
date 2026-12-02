@@ -227,6 +227,15 @@ let saveT={};
 function mergeProg(a,b){a=a||{};b=b||{};const o=Object.assign({},b,a);
   for(const f of ["t","s"]){const x=a[f]||{},y=b[f]||{},z={};for(const k of new Set([...Object.keys(x),...Object.keys(y)])){const p=x[k],q=y[k];z[k]=!p?q:!q?p:((p._m||0)>=(q._m||0)?p:q)}o[f]=z}
   const w=Object.assign({},b.w||{});for(const d in a.w||{})w[d]=a.w[d];o.w=w;return o}
+// junta um documento local (com alterações) com o da nuvem, para nada se perder entre site e app
+const isObj=x=>x&&typeof x==="object"&&!Array.isArray(x);
+function mergeDoc(k,L,R){if(k==="prog")return mergeProg(L,R);if(!isObj(R))return L;if(!isObj(L))return R;if(k==="timer"||k==="config"||k==="cad")return L;
+  const del=[...new Set([...(L.del||[]),...(R.del||[])])],D=new Set(del),o=Object.assign({},R,L);
+  for(const f in o){const a=L[f],b=R[f];if(f==="del")continue;
+    if(Array.isArray(a)&&Array.isArray(b)&&a.concat(b).every(x=>x&&typeof x==="object")){const key=x=>isObj(x)&&x.id?x.id:JSON.stringify(x),seen=new Set(),out=[];for(const x of a.concat(b)){const q=key(x);if(seen.has(q)||D.has(q))continue;seen.add(q);out.push(x)}o[f]=out}
+    else if(isObj(a)&&isObj(b))o[f]=Object.assign({},b,a)}
+  if(del.length)o.del=del.slice(-2000);return o}
+function tomb(k,id){const d=doc(k);d.del=d.del||[];d.del.push(id)}
 function save(name){
   S.dirty[name]=true;
   lsSet(LSK,S.docs);lsSet(LSK+"-dirty",Object.keys(S.dirty).filter(k=>S.dirty[k]));
@@ -237,7 +246,8 @@ async function flush(name){
   if(!S.db){S.dirty[name]=false;return}
   if(S.inflight[name]){saveT[name]=setTimeout(()=>flush(name),400);return}
   S.inflight[name]=true;S.dirty[name]=false;
-  try{await S.db.doc("app/"+name).set(JSON.parse(JSON.stringify(S.docs[name]||{})));if(!S.dirty[name])lsSet(LSK+"-dirty",Object.keys(S.dirty).filter(k=>S.dirty[k]))}
+  try{if(S.acct==="supa"){const rows=await supaReq("GET","azimute_docs?select=data&name=eq."+encodeURIComponent(name));if(rows&&rows[0]&&rows[0].data)S.docs[name]=mergeDoc(name,S.docs[name],rows[0].data)}
+    await S.db.doc("app/"+name).set(JSON.parse(JSON.stringify(S.docs[name]||{})));if(!S.dirty[name])lsSet(LSK+"-dirty",Object.keys(S.dirty).filter(k=>S.dirty[k]))}
   catch(e){S.dirty[name]=true;if(e&&e.code==="unavailable")setTimeout(()=>flush(name),1500+Math.random()*1000);else toast(e&&e.code==="quota_exceeded"?"Espaço do banco cheio: exporte um backup e apague registros antigos.":"Não consegui salvar na nuvem agora. Seus dados continuam neste aparelho.")}
   finally{S.inflight[name]=false}
 }
@@ -270,8 +280,8 @@ function supaDb(){
     doc:path=>({set:data=>supaReq("POST","azimute_docs?on_conflict=user_id,name",{name:path.split("/")[1],data,updated_at:new Date().toISOString()},{Prefer:"resolution=merge-duplicates,return=minimal"})}),
     collection:()=>({onSnapshot:(cb,err)=>{
       let stop=false;
-      const pull=async()=>{if(stop||document.hidden)return;try{const rows=await supaReq("GET","azimute_docs?select=name,data");cb({metadata:{fromCache:false},docs:(rows||[]).map(r=>({id:r.name,data:()=>r.data}))})}catch(e){if(e.code==="unauthenticated"){stop=true;render()}else if(S.dbState!=="cloud")err(e)}};
-      pull();const iv=setInterval(pull,60000);const vis=()=>{if(!document.hidden)pull()};document.addEventListener("visibilitychange",vis);
+      const pull=async()=>{if(stop||document.hidden)return;try{const rows=await supaReq("GET","azimute_docs?select=name,data&name=not.like.cf-*");cb({metadata:{fromCache:false},docs:(rows||[]).map(r=>({id:r.name,data:()=>r.data}))})}catch(e){if(e.code==="unauthenticated"){stop=true;render()}else if(S.dbState!=="cloud")err(e)}};
+      S.pull=pull;pull();const iv=setInterval(pull,30000);const vis=()=>{if(!document.hidden)pull()};document.addEventListener("visibilitychange",vis);window.addEventListener("focus",vis);window.addEventListener("online",vis);
       return()=>{stop=true;clearInterval(iv);document.removeEventListener("visibilitychange",vis)};
     }})
   };
@@ -293,8 +303,8 @@ async function connectDb(){
       // dados só locais (de antes da nuvem) sobem uma vez
       for(const k in S.docs){if((!(k in remote)||S.dirty[k])&&S.docs[k]&&Object.keys(S.docs[k]).length){save(k)}}
     }
-    for(const k in remote){if(k==="prog"&&S.docs.prog){const m=mergeProg(S.docs.prog,remote.prog);S.docs.prog=m;if(JSON.stringify(m)!==JSON.stringify(remote.prog))save("prog")}else if(!S.dirty[k]&&!S.inflight[k])S.docs[k]=remote[k]}
-    if(!snap.metadata.fromCache)S.dbState="cloud";
+    for(const k in remote){if(k==="prog"&&S.docs.prog){const m=mergeProg(S.docs.prog,remote.prog);S.docs.prog=m;if(JSON.stringify(m)!==JSON.stringify(remote.prog))save("prog")}else if(S.dirty[k]&&!S.inflight[k])S.docs[k]=mergeDoc(k,S.docs[k],remote[k]);else if(!S.dirty[k]&&!S.inflight[k])S.docs[k]=remote[k]}
+    if(!snap.metadata.fromCache){S.dbState="cloud";S.lastSync=Date.now()}
     lsSet(LSK,S.docs);
     softRender();
   },err=>{clearTimeout(timer);S.dbState="err";render()});
@@ -425,7 +435,7 @@ function vHoje(){
   const left=diff(T,c.prova),minT=minutesOn(T),allMin=allLog().reduce((a,e)=>a+(+e.min||0),0);
   const folga=plan.end?diff(plan.end,c.prova):null;
   let h='<div class="stack">';
-  if(S.dbState!=="cloud")h+='<div class="banner">'+(S.dbState==="local"?(AB?"App do celular: seus dados ficam neste aparelho. Em Mais › Backup você exporta para o site.":"Salvando só neste aparelho (a nuvem não está disponível nesta visualização)."):S.dbState==="err"?"Não consegui conectar à nuvem. Os dados ficam neste aparelho até reconectar.":"Conectando à nuvem para sincronizar seu progresso…")+'</div>';
+  if(S.dbState!=="cloud")h+='<div class="banner">'+(S.dbState==="local"?(supaOn()?"Sem conta conectada: seus dados ficam só neste aparelho. Para sincronizar site e app, entre na sua conta em Mais › Conta e backup.":"Salvando só neste aparelho (a nuvem não está disponível nesta visualização)."):S.dbState==="err"?"Não consegui conectar à nuvem. Os dados ficam neste aparelho até reconectar.":"Conectando à nuvem para sincronizar seu progresso…")+'</div>';
   h+='<section class="hero card"><div class="row between"><div class="countdown"><b class="num">'+left+'</b><span>dias até a prova <span class="muted small">(provisória, '+fdy(c.prova)+')</span></span></div><span class="chip acc">'+wd(T)+' '+fd(T)+'</span></div>';
   h+='<div class="escala"><span class="lbl">Escala de hoje</span><select id="escHoje" data-chg="escHoje" style="width:auto;flex:1;min-width:180px">'+escOptions(d0.esc)+'</select><label class="f" style="flex-direction:row;align-items:center;gap:6px"><span>Horas</span><input id="hHoje" type="number" step="0.5" min="0" max="18" value="'+(d0.off?0:d0.h)+'" data-chg="hHoje" style="width:76px"></label></div>';
   h+='<div class="row" style="gap:6px"><span class="lbl">Quanto você pode estudar hoje?</span>'+[0,1,2,3,4,6,8,10].map(n=>'<button class="btn sm'+((d0.off?0:d0.h)===n?' pri':'')+'" data-act="setH" data-d="'+T+'" data-h="'+n+'">'+n+'h</button>').join("")+'</div>';
@@ -623,8 +633,8 @@ function logSheet(id){
     '<label class="f wide">Observações<input type="text" id="lObs" value="'+esc(e.obs||"")+'"></label></div>'+
     '<div class="row"><button class="btn pri" data-act="saveLog" data-id="'+esc(id||"")+'">Salvar</button>'+(id?'<button class="btn danger" data-act="delLog" data-id="'+esc(id)+'">'+(S.confirmDel===id?"Toque de novo para apagar":"Apagar")+'</button>':'')+'<button class="btn ghost" data-act="closeSheet">Cancelar</button></div></div>');
 }
-function addLog(e){const k=logDocFor(e.date);REC(k).push(e);save(k)}
-function removeLog(id){for(const k of logDocs()){const r=REC(k),i=r.findIndex(x=>x.id===id);if(i>=0){r.splice(i,1);save(k);return}}}
+function addLog(e){const k=logDocFor(e.date),d=doc(k);if(d.del)d.del=d.del.filter(x=>x!==e.id);REC(k).push(e);save(k)}
+function removeLog(id){for(const k of logDocs()){const r=REC(k),i=r.findIndex(x=>x.id===id);if(i>=0){r.splice(i,1);tomb(k,id);save(k);return}}}
 
 /* ================= cronômetro ================= */
 function TM(){const t=doc("timer");return t}
@@ -720,7 +730,7 @@ function vLogin(){
 }
 function acctCard(){
   if(!supaOn())return "";const x=supaSess();
-  return '<section class="card stack"><h3>Conta Azimute</h3>'+(x?'<p class="small" style="margin:0">Conectado como <b>'+esc(x.email||"")+'</b>. Seu progresso sincroniza com o celular e o site.</p><button class="btn sm" data-act="logout">Sair</button>':'<p class="small muted" style="margin:0">Sem conta: os dados ficam só neste aparelho.</p><button class="btn sm pri" data-act="goLogin">Entrar ou criar conta</button>')+'</section>';
+  return '<section class="card stack"><h3>Conta Azimute</h3>'+(x?'<p class="small" style="margin:0">Conectado como <b>'+esc(x.email||"")+'</b>. Seu progresso sincroniza com o celular e o site.</p><p class="small muted" style="margin:0">'+(S.lastSync?'Última sincronização: '+new Date(S.lastSync).toTimeString().slice(0,5):'Sincronizando…')+'</p><div class="row"><button class="btn sm pri" data-act="syncNow">Sincronizar agora</button><button class="btn sm" data-act="logout">Sair</button></div>':'<p class="small muted" style="margin:0">Sem conta: os dados ficam só neste aparelho.</p><button class="btn sm pri" data-act="goLogin">Entrar ou criar conta</button>')+'</section>';
 }
 /* ================= lei seca completa ================= */
 let LSF=null;
@@ -833,7 +843,7 @@ const nextSat=()=>{let d=today();while(new Date(pd(d)).getUTCDay()!==6)d=addD(d,
 function grupoCard(){const G=REC("grupo"),sat=nextSat(),g=G.find(x=>x.date===sat);if(diff(today(),sat)>3&&!g)return "";return '<section class="card stack" style="border-left:4px solid var(--q)"><div class="row between"><h3 style="margin:0">Grupo de estudos · sábado '+fd(sat)+'</h3><button class="btn sm" data-act="maisSub" data-v="grupo">Abrir</button></div>'+(g?'<div class="small"><b>Oral:</b> '+esc(g.oral||"—")+'</div><div class="small"><b>Discursiva:</b> '+esc(g.disc||"—")+'</div>':'<div class="small muted">Cadastre os temas desta semana para se preparar.</div>')+'</section>'}
 function vGrupo(){const G=REC("grupo").slice().sort((a,b)=>b.date.localeCompare(a.date)),sat=nextSat();
   return '<h2>Grupo de estudos (sábado)</h2><p class="small muted" style="margin:0">Uma questão oral e uma discursiva por semana. Cadastre os temas para o app lembrar você durante a semana.</p><section class="card stack"><div class="form"><label class="f">Sábado<input type="date" id="gD" value="'+sat+'"></label><label class="f wide">Tema da oral<input type="text" id="gO"></label><label class="f wide">Tema da discursiva<input type="text" id="gDi"></label><label class="f wide">Material / anotações de preparo<textarea id="gN" rows="3"></textarea></label></div><button class="btn pri" data-act="grupoAdd">Salvar semana</button></section><div class="list">'+G.map(g=>'<div class="item card"><div class="grow"><b>'+fdy(g.date)+'</b><div class="small"><b>Oral:</b> '+esc(g.oral||"—")+'</div><div class="small"><b>Discursiva:</b> '+esc(g.disc||"—")+'</div>'+(g.notas?'<div class="small muted">'+esc(g.notas)+'</div>':'')+'<div class="row"><a class="btn sm" target="_blank" rel="noopener" href="'+esc(claudeLink("Monte um roteiro de preparo para a questão oral e para a discursiva do meu grupo de estudos do concurso CSPM 2027 (Capitão BM/RS). Para cada tema: pontos que a banca espera, artigos de lei, jurisprudência, estrutura da resposta e 3 perguntas que podem cair.\n\nOral: "+(g.oral||"")+"\nDiscursiva: "+(g.disc||"")))+'">Preparar com o Claude</a></div></div><button class="btn sm ghost" data-act="delRec" data-k="grupo" data-id="'+esc(g.id)+'">'+(S.confirmDel===g.id?"Confirmar":"Apagar")+'</button></div>').join("")+'</div>'}
-function vCorrecao(){const R=REC("corr").slice().reverse();return '<h2>Enviar discursiva para correção</h2><p class="small muted" style="margin:0">Cole o enunciado e a sua resposta. "Corrigir com o Claude" abre a correção já com o padrão da banca. Se escreveu à mão, tire foto e anexe a foto na conversa que abrir.</p><section class="card stack"><div class="form"><label class="f">Tipo<select id="cT"><option>Discursiva</option><option>Oral</option></select></label><label class="f">Matéria<select id="cM">'+subjOptions("",true)+'</select></label><label class="f wide">Enunciado / tema<textarea id="cE" rows="3"></textarea></label><label class="f wide">Minha resposta (ou deixe vazio e anexe a foto no Claude)<textarea id="cR" rows="8"></textarea></label></div><div class="row"><button class="btn pri" data-act="corrGo">Salvar e corrigir com o Claude</button></div></section><div class="list">'+R.map(x=>'<div class="item card"><div class="grow"><b>'+fdy(x.date)+' · '+esc(x.tipo)+' · '+esc(subName(x.m))+'</b><div class="small">'+esc((x.e||"").slice(0,160))+'</div><label class="f">Nota recebida<input type="number" step="0.1" value="'+esc(x.nota||"")+'" data-chg="corrNota" data-id="'+esc(x.id)+'" style="width:90px"></label><a class="btn sm" target="_blank" rel="noopener" href="'+esc(claudeLink(discPrompt(x.e||"",x.r||"(resposta em foto anexa)",x.tipo)))+'">Corrigir de novo</a></div><button class="btn sm ghost" data-act="delRec" data-k="corr" data-id="'+esc(x.id)+'">'+(S.confirmDel===x.id?"Confirmar":"Apagar")+'</button></div>').join("")+'</div>'}
+function vCorrecao(){const R=REC("corr").slice().reverse();return '<h2>Enviar discursiva para correção</h2><p class="small muted" style="margin:0">Cole o enunciado e a sua resposta. "Corrigir com o Claude" abre a correção já com o padrão da banca. Se escreveu à mão, tire foto e anexe a foto na conversa que abrir.</p><section class="card stack"><div class="form"><label class="f">Tipo<select id="cT"><option>Discursiva</option><option'+((S.cd||{}).t==="Oral"?" selected":"")+'>Oral</option></select></label><label class="f">Matéria<select id="cM">'+subjOptions((S.cd||{}).m||"",true)+'</select></label><label class="f wide">Enunciado / tema<textarea id="cE" rows="3">'+esc((S.cd||{}).e||"")+'</textarea></label><label class="f wide">Minha resposta digitada (opcional se carregar foto ou PDF)<textarea id="cR" rows="8">'+esc((S.cd||{}).r||"")+'</textarea></label></div><div class="row" style="gap:8px;align-items:center">'+(AB?'<button class="btn" data-act="corrPick">📎 Carregar foto ou PDF</button>':'<label class="btn">📎 Carregar foto ou PDF<input type="file" accept="image/*,application/pdf" data-chg="corrFile" hidden></label>')+(S.corrFile?'<span class="chip ok">'+esc(S.corrFile.name)+'</span><button class="btn sm ghost" data-act="corrUnpick">remover</button>':'<span class="small muted">foto da folha manuscrita ou PDF</span>')+'</div><div class="row"><button class="btn pri" data-act="corrGo">Salvar e corrigir com o Claude</button></div></section><div class="list">'+R.map(x=>'<div class="item card"><div class="grow"><b>'+fdy(x.date)+' · '+esc(x.tipo)+' · '+esc(subName(x.m))+'</b><div class="small">'+esc((x.e||"").slice(0,160))+'</div>'+(x.f?'<div class="row" style="gap:6px"><span class="chip">📎 '+esc(x.f.name)+'</span><button class="btn sm ghost" data-act="corrView" data-id="'+esc(x.id)+'">Ver</button></div>':'')+'<label class="f">Nota recebida<input type="number" step="0.1" value="'+esc(x.nota||"")+'" data-chg="corrNota" data-id="'+esc(x.id)+'" style="width:90px"></label><button class="btn sm" data-act="corrSend" data-id="'+esc(x.id)+'">'+(x.f?'Enviar para correção (com o arquivo)':'Corrigir de novo')+'</button></div><button class="btn sm ghost" data-act="delRec" data-k="corr" data-id="'+esc(x.id)+'">'+(S.confirmDel===x.id?"Confirmar":"Apagar")+'</button></div>').join("")+'</div>'}
 /* atalhos Google */
 function vGoogle(){const L=[["Pasta dos cadernos (Drive)","https://drive.google.com/drive/folders/1yntXsVkwxTzTaP-2Q_claJBARoy-gP02"],["CAP PACHECO (Drive)","https://drive.google.com/drive/folders/1X7k_ilS_TKO0gYRbEPqApgmsbEl1knnc"],["NotebookLM","https://notebooklm.google.com/"],["Gemini","https://gemini.google.com/"],["Google Drive","https://drive.google.com/"],["Claude","https://claude.ai/"]];
   return '<h2>Atalhos Google e Claude</h2><p class="small muted" style="margin:0">Abrem na sua conta Google já conectada no navegador do aparelho.</p><div class="list">'+L.map(l=>'<a class="item card" href="'+l[1]+'" target="_blank" rel="noopener" style="text-decoration:none"><div class="grow"><b>'+esc(l[0])+'</b></div><span>↗</span></a>').join("")+'</div>'}
@@ -898,8 +908,34 @@ async function answerSheet(){const q0=(S.q||"").trim();if(q0.length<3){toast("Di
   if(!tps.length&&!fcs.length&&!A.length&&!qs.length)h+='<p class="small muted">Não achei esse assunto no seu material. Use os botões acima para pesquisar.</p>';
   openSheet(h+'</div>')}
 
+/* ================= arquivos (foto/PDF da discursiva) ================= */
+// ficam fora do S.docs (não pesam no aparelho): nuvem = linha "cf-<id>" no Supabase; local = IndexedDB
+const IDB=()=>new Promise((ok,no)=>{try{const r=indexedDB.open("azimute-files",1);r.onupgradeneeded=()=>r.result.createObjectStore("f");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}});
+async function idbDo(mode,fn){const db=await IDB();return new Promise((ok,no)=>{const t=db.transaction("f",mode),st=t.objectStore("f"),r=fn(st);t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>no(t.error)})}
+async function filePut(id,f){try{await idbDo("readwrite",st=>st.put(f,id))}catch(e){}if(S.acct==="supa")await supaReq("POST","azimute_docs?on_conflict=user_id,name",{name:"cf-"+id,data:f,updated_at:new Date().toISOString()},{Prefer:"resolution=merge-duplicates,return=minimal"})}
+async function fileGet(id){let f=null;try{f=await idbDo("readonly",st=>st.get(id))}catch(e){}
+  if(!f&&S.acct==="supa"){const rows=await supaReq("GET","azimute_docs?select=data&name=eq.cf-"+encodeURIComponent(id));f=rows&&rows[0]&&rows[0].data;if(f)try{await idbDo("readwrite",st=>st.put(f,id))}catch(e){}}return f}
+function b64Blob(f){const bin=atob(f.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:f.mime})}
+function shrinkImg(f){return new Promise(ok=>{if(!/^image\//.test(f.mime)||f.b64.length<600000)return ok(f);const im=new Image();im.onload=()=>{const k=Math.min(1,1800/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);const d=c.toDataURL("image/jpeg",0.8);ok({name:f.name.replace(/\.\w+$/,"")+".jpg",mime:"image/jpeg",b64:d.split(",")[1]})};im.onerror=()=>ok(f);im.src="data:"+f.mime+";base64,"+f.b64})}
+async function corrAttach(f){if(!f||!f.b64){toast("Não consegui ler o arquivo.");return}if(!/^image\/|pdf/.test(f.mime||"")){toast("Use uma foto (JPG, PNG) ou um PDF.");return}
+  S.cd={t:$("#cT")&&$("#cT").value,m:$("#cM")&&$("#cM").value,e:$("#cE")&&$("#cE").value,r:$("#cR")&&$("#cR").value};f=await shrinkImg(f);if(f.b64.length>6e6){toast("Arquivo grande demais (máx. ~4 MB). Tire a foto com menos resolução ou divida o PDF.");return}S.corrFile=f;render();toast("Arquivo carregado: "+f.name)}
+window.__onBin=t=>{try{corrAttach(JSON.parse(t))}catch(e){toast("Não consegui ler o arquivo.")}};
+function readInputFile(file){return new Promise(ok=>{const r=new FileReader();r.onload=()=>ok({name:file.name,mime:file.type||(/\.pdf$/i.test(file.name)?"application/pdf":"image/jpeg"),b64:String(r.result).split(",")[1]});r.onerror=()=>ok(null);r.readAsDataURL(file)})}
+async function corrSend(x){const prompt=discPrompt(x.e||"",x.r||("(minha resposta está no arquivo anexo: "+((x.f||{}).name||"foto")+"; transcreva e corrija)"),x.tipo);
+  if(!x.f){const u=claudeLink(prompt);if(AB)location.href=u;else window.open(u,"_blank");return}
+  toast("Preparando o arquivo…");let f=null;try{f=await fileGet(x.id)}catch(e){}if(!f){toast("Não achei o arquivo neste aparelho nem na nuvem.");return}
+  if(AB&&AB.shareFile){AB.shareFile(f.name,f.mime,f.b64,prompt);toast("Escolha o Claude (ou Gemini). O pedido também foi copiado: se não aparecer, cole.");return}
+  const file=new File([b64Blob(f)],f.name,{type:f.mime});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text:prompt,title:"Correção de discursiva"});return}}catch(e){if(e&&e.name==="AbortError")return}
+  try{await navigator.clipboard.writeText(prompt)}catch(e){}
+  const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);
+  window.open(claudeLink(prompt),"_blank");toast("O arquivo foi baixado. No Claude, toque no clipe 📎 e anexe "+f.name+".")}
+async function corrView(x){const f=await fileGet(x.id).catch(()=>null);if(!f){toast("Arquivo não encontrado.");return}
+  if(/^image\//.test(f.mime))openSheet('<div class="stack"><div class="row between"><h3 style="margin:0">'+esc(f.name)+'</h3><button class="btn sm ghost" data-act="closeSheet">Fechar</button></div><img src="data:'+esc(f.mime)+';base64,'+f.b64+'" style="width:100%;border-radius:8px"></div>');
+  else if(AB&&AB.shareFile)AB.shareFile(f.name,f.mime,f.b64,"");else window.open(URL.createObjectURL(b64Blob(f)),"_blank")}
+
 function vBackup(){
-  return '<h2>Conta e backup</h2>'+acctCard()+'<section class="card stack"><p class="small" style="margin:0">'+(AB?'Neste app do celular, seu progresso fica salvo só neste aparelho. Para levar para o site (ou do site para cá), exporte aqui e importe lá. ':'Seu progresso fica salvo na nuvem do Claude (privado, só você vê) e também neste aparelho. Para passar para o app do celular, exporte aqui e importe lá.')+' Exporte também um arquivo de segurança de vez em quando.</p><div class="row"><button class="btn pri" data-act="export">Exportar meus dados (.json)</button>'+(AB?'<button class="btn" data-act="androidImport">Importar backup</button>':'<label class="btn">Importar backup<input type="file" accept="application/json,.json" id="imp" data-chg="import" hidden></label>')+'</div><p class="small muted" style="margin:0">Situação da nuvem: '+({cloud:"sincronizado",loading:"conectando",slow:"sem resposta da nuvem ainda",err:"erro de conexão",local:"indisponível nesta visualização"}[S.dbState])+'.</p></section>';
+  return '<h2>Conta e backup</h2>'+acctCard()+'<section class="card stack"><p class="small" style="margin:0">'+(S.acct==="supa"?'Com a conta conectada, tudo o que você salva vai para a nuvem e aparece no site e no app (entre com o mesmo e-mail nos dois). ':supaOn()?'Sem conta, o progresso fica só neste aparelho. Entre na conta para sincronizar site e app. ':'Seu progresso fica salvo na nuvem do Claude (privado, só você vê) e também neste aparelho.')+' Exporte também um arquivo de segurança de vez em quando.</p><div class="row"><button class="btn pri" data-act="export">Exportar meus dados (.json)</button>'+(AB?'<button class="btn" data-act="androidImport">Importar backup</button>':'<label class="btn">Importar backup<input type="file" accept="application/json,.json" id="imp" data-chg="import" hidden></label>')+'</div><p class="small muted" style="margin:0">Situação da nuvem: '+({cloud:"sincronizado",loading:"conectando",slow:"sem resposta da nuvem ainda",err:"erro de conexão",local:"indisponível nesta visualização"}[S.dbState])+'.</p></section>';
 }
 
 /* ================= busca ================= */
@@ -932,7 +968,11 @@ const ACT={
   feySave:()=>{FEY()[S.feyId]={txt:$("#feyTxt").value,date:today()};save("fey");toast("Explicação salva.")},
   feyFix:el=>{const txt=$("#feyTxt").value.trim();if(!txt){toast("Escreva sua explicação primeiro.");return}FEY()[S.feyId]={txt,date:today()};save("fey");const u=claudeLink("Sou candidato ao CSPM 2027 (Capitão BM/RS). Usei a técnica Feynman: corrija minha explicação sobre \""+topLabel(S.feyId)+"\". Aponte erros, lacunas e o que a banca cobra que ficou de fora, com artigos de lei. Seja direto.\n\nMinha explicação:\n"+txt);if(AB){location.href=u}else window.open(u,"_blank")},
   grupoAdd:()=>{const r={id:uid(),date:$("#gD").value||nextSat(),oral:$("#gO").value.trim(),disc:$("#gDi").value.trim(),notas:$("#gN").value.trim()};if(!r.oral&&!r.disc){toast("Escreva pelo menos um tema.");return}REC("grupo").push(r);save("grupo");toast("Semana salva.");render()},
-  corrGo:()=>{const r={id:uid(),date:today(),tipo:$("#cT").value,m:$("#cM").value,e:$("#cE").value.trim(),r:$("#cR").value.trim()};if(!r.e){toast("Escreva o enunciado ou tema.");return}REC("corr").push(r);save("corr");const u=claudeLink(discPrompt(r.e,r.r||"(resposta em foto anexa)",r.tipo));if(AB)location.href=u;else window.open(u,"_blank");render()},
+  corrGo:async()=>{const r={id:uid(),date:today(),tipo:$("#cT").value,m:$("#cM").value,e:$("#cE").value.trim(),r:$("#cR").value.trim()};if(!r.e){toast("Escreva o enunciado ou tema.");return}
+    const F=S.corrFile;if(F){r.f={name:F.name,mime:F.mime,kb:Math.round(F.b64.length*0.75/1024)};try{await filePut(r.id,F)}catch(e){toast("O arquivo ficou só neste aparelho (sem conexão com a nuvem).")}}
+    S.corrFile=null;S.cd=null;REC("corr").push(r);save("corr");render();corrSend(r)},
+  corrPick:()=>{AB&&AB.pickBinary&&AB.pickBinary()},corrUnpick:()=>{S.corrFile=null;render()},
+  corrSend:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);x&&corrSend(x)},corrView:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);x&&corrView(x)},
   maisSub:el=>{S.view="mais";S.maisSub=el.dataset.v;render()},
   adv:()=>{const T=today(),d=DAYS()[T]=DAYS()[T]||{};d.adv=(d.adv||0)+1;save("days");toast("Próxima sessão trazida para hoje.");render()},
   advUndo:()=>{const d=DAYS()[today()];if(d&&d.adv){d.adv--;save("days");render()}},
@@ -963,6 +1003,7 @@ const ACT={
   signup:async()=>{const e=$("#lgE").value.trim(),pw=$("#lgP").value;if(!e||pw.length<6){toast("Use um e-mail e uma senha de pelo menos 6 caracteres.");return}try{const j=await supaAuth("signup",{email:e,password:pw});if(supaKeep(j)){S.dbState="loading";toast("Conta criada. Seu progresso deste aparelho vai para a nuvem.");connectDb()}else{S.lgMsg="Conta criada. Abra o e-mail do Supabase e toque no link de confirmação (a página pode dar erro; tudo bem). Depois volte e toque em Entrar.";render()}}catch(x){S.lgMsg=lgErr(x);render()}},
   forgot:async()=>{const e=$("#lgE").value.trim();if(!e){toast("Escreva seu e-mail primeiro.");return}try{await supaAuth("recover",{email:e});toast("Mandei um link de nova senha para "+e+".")}catch(x){toast("Não consegui: "+x.message)}},
   noAcct:()=>{lsSet(LSK+"-semconta",1);S.dbState="local";render()},
+  syncNow:()=>{flushAll();S.pull&&S.pull();toast("Sincronizando…");setTimeout(render,2500)},
   goLogin:()=>{S.dbState="login";render()},
   logout:()=>{lsSet(SK,null);lsSet(LSK+"-semconta",null);location.reload()},
   tab:el=>{S.view=el.dataset.v;S.sub=null;S.maisSub=null;lsSet(LSK+"-ui",{view:S.view});closeSheet();render();window.scrollTo(0,0)},
@@ -1013,7 +1054,7 @@ const ACT={
   quickQ:el=>{openSheet('<div class="stack"><h3>Registrar questões de hoje</h3><div class="form"><label class="f">Matéria<select id="qqM">'+subjOptions(el.dataset.s,true)+'</select></label><label class="f">Total<input type="number" id="qqT" min="0"></label><label class="f">Acertos<input type="number" id="qqO" min="0"></label><label class="f">Banca<input type="text" id="qqB"></label></div><div class="row"><button class="btn pri" data-act="saveQQ">Salvar</button><button class="btn ghost" data-act="closeSheet">Cancelar</button></div></div>')},
   saveQQ:()=>{const r={id:uid(),date:today(),m:$("#qqM").value,tipo:"Diária",banca:$("#qqB").value,tot:+$("#qqT").value||0,ok:+$("#qqO").value||0};if(!r.tot){toast("Informe o total de questões.");return}REC("q").push(r);save("q");closeSheet();toast("Questões registradas: "+pct(r.ok,r.tot)+"% de acerto.");render()},
   addRec:el=>{const k=el.dataset.k,F={q:QF,erros:EF,disc:DF,info:IF}[k],r={id:uid()};F.forEach(f=>{const v=$("#f_"+f[0]).value;r[f[0]]=f[2]==="number"?(+v||0):v.trim()});if(k==="erros"&&!r.re)r.re=addD(r.date||today(),7);REC(k).push(r);save(k);toast("Salvo.");render()},
-  delRec:el=>{const k=el.dataset.k,id=el.dataset.id;if(S.confirmDel!==id){S.confirmDel=id;render();return}const r=REC(k),i=r.findIndex(x=>x.id===id);if(i>=0)r.splice(i,1);S.confirmDel=null;save(k);render()},
+  delRec:el=>{const k=el.dataset.k,id=el.dataset.id;if(S.confirmDel!==id){S.confirmDel=id;render();return}const r=REC(k),i=r.findIndex(x=>x.id===id);if(i>=0)r.splice(i,1);tomb(k,id);S.confirmDel=null;save(k);render()},
   erroDone:el=>{const x=REC("erros").find(r=>r.id===el.dataset.id);if(x){x.done=el.checked?today():"";save("erros");render()}},
   addLeit:()=>{const n=$("#newLeit").value.trim();if(!n)return;REC("leit").push({id:uid(),grp:$("#newLeitG").value,name:n,marks:[]});save("leit");render()},
   markLeit:el=>{const x=REC("leit").find(r=>r.id===el.dataset.id),v=$("#lm-"+el.dataset.id).value.trim();if(!x||!v){toast("Escreva o artigo ou a página.");return}x.marks=x.marks||[];x.marks.push({ate:(x.grp==="Doutrina"?"Até a pág. ":"Até o art. ")+v,date:today()});save("leit");render()},
@@ -1033,6 +1074,7 @@ window.__androidMsg=m=>toast(m);
 ACT.androidImport=()=>{AB&&AB.pickFile()};
 window.__androidBack=()=>{if($("#layer").innerHTML){closeSheet();return}if(S.sub){S.sub=null;render();return}if(S.maisSub){S.maisSub=null;render();return}if(S.view!=="hoje"){S.view="hoje";render();window.scrollTo(0,0);return}AB&&AB.exit()};
 const CHG={
+  corrFile:el=>{const f=el.files&&el.files[0];if(f)readInputFile(f).then(corrAttach)},
   corrNota:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);if(x){x.nota=el.value;save("corr")}},
   errMot:el=>{S.errMot=el.value;const m=MOT.find(x=>x[0]===el.value);if(m)S.errSem=m[1];S.qz?qzSheet():errSheet(S.errK)},
   dayH:el=>{const d=el.dataset.d,o=Object.assign({},DAYS()[d]);if(el.value===""){delete o.h;delete o.off}else{o.h=+el.value;if(+el.value>0)delete o.off}if(Object.keys(o).length)DAYS()[d]=o;else delete DAYS()[d];save("days");render()},

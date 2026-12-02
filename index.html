@@ -671,7 +671,8 @@ const MAIS=[["flash","Flashcards e questões","cartões com revisão espaçada, 
 function vMais(){
   if(S.maisSub){const f={questoes:vQuestoes,erros:vErros,disc:vDisc,leit:vLeit,sumulas:vSumulas,info:vInfo,tec:vTec,diag:vDiag,metodo:vMetodo,flash:vFlash,dominio:vDominio,grupo:vGrupo,correcao:vCorrecao,google:vGoogle,simulado:vSimulado,config:vConfig,backup:vBackup}[S.maisSub];
     return '<div class="stack"><div class="row"><button class="btn sm ghost" data-act="mais" data-v="">← Mais</button></div>'+f()+'</div>'}
-  return '<div class="stack"><h2>Mais controles</h2><div class="menu">'+MAIS.map(([k,l,d])=>'<button data-act="mais" data-v="'+k+'"><b>'+l+'</b><span class="small muted">'+d+'</span></button>').join("")+'</div><p class="small muted">Próxima fase: material de estudo consolidado a partir do seu Google Drive, com a lei seca sempre conferida no Planalto, e importação do que você já fez no Notion.</p></div>';
+  const ax=supaOn()?supaSess():null;
+  return '<div class="stack"><h2>Mais controles</h2>'+(supaOn()?'<section class="card row between" style="gap:8px;flex-wrap:wrap"><div class="small">'+(ax?'👤 Conectado como <b>'+esc(ax.email||"")+'</b>':'👤 Sem conta: dados só neste aparelho')+'</div>'+(ax?'<button class="btn sm danger" data-act="logout">'+(S.confirmOut?'Toque de novo para sair':'Sair da conta')+'</button>':'<button class="btn sm pri" data-act="goLogin">Entrar ou criar conta</button>')+'</section>':'')+'<div class="menu">'+MAIS.map(([k,l,d])=>'<button data-act="mais" data-v="'+k+'"><b>'+l+'</b><span class="small muted">'+d+'</span></button>').join("")+'</div><p class="small muted">Próxima fase: material de estudo consolidado a partir do seu Google Drive, com a lei seca sempre conferida no Planalto, e importação do que você já fez no Notion.</p></div>';
 }
 function recForm(kind,fields){
   return '<details class="card"><summary style="cursor:pointer;font-weight:600">+ Novo registro</summary><div class="form" style="margin-top:10px">'+fields.map(f=>{const id="f_"+f[0];
@@ -730,7 +731,7 @@ function vLogin(){
 }
 function acctCard(){
   if(!supaOn())return "";const x=supaSess();
-  return '<section class="card stack"><h3>Conta Azimute</h3>'+(x?'<p class="small" style="margin:0">Conectado como <b>'+esc(x.email||"")+'</b>. Seu progresso sincroniza com o celular e o site.</p><p class="small muted" style="margin:0">'+(S.lastSync?'Última sincronização: '+new Date(S.lastSync).toTimeString().slice(0,5):'Sincronizando…')+'</p><div class="row"><button class="btn sm pri" data-act="syncNow">Sincronizar agora</button><button class="btn sm" data-act="logout">Sair</button></div>':'<p class="small muted" style="margin:0">Sem conta: os dados ficam só neste aparelho.</p><button class="btn sm pri" data-act="goLogin">Entrar ou criar conta</button>')+'</section>';
+  return '<section class="card stack"><h3>Conta Azimute</h3>'+(x?'<p class="small" style="margin:0">Conectado como <b>'+esc(x.email||"")+'</b>. Seu progresso sincroniza com o celular e o site.</p><p class="small muted" style="margin:0">'+(S.lastSync?'Última sincronização: '+new Date(S.lastSync).toTimeString().slice(0,5):'Sincronizando…')+'</p><div class="row"><button class="btn sm pri" data-act="syncNow">Sincronizar agora</button><button class="btn sm danger" data-act="logout">'+(S.confirmOut?"Toque de novo para sair":"Sair da conta")+'</button></div>':'<p class="small muted" style="margin:0">Sem conta: os dados ficam só neste aparelho.</p><button class="btn sm pri" data-act="goLogin">Entrar ou criar conta</button>')+'</section>';
 }
 /* ================= lei seca completa ================= */
 let LSF=null;
@@ -1005,7 +1006,10 @@ const ACT={
   noAcct:()=>{lsSet(LSK+"-semconta",1);S.dbState="local";render()},
   syncNow:()=>{flushAll();S.pull&&S.pull();toast("Sincronizando…");setTimeout(render,2500)},
   goLogin:()=>{S.dbState="login";render()},
-  logout:()=>{lsSet(SK,null);lsSet(LSK+"-semconta",null);location.reload()},
+  logout:async()=>{if(!S.confirmOut){S.confirmOut=1;render();setTimeout(()=>{S.confirmOut=0;render()},4000);return}
+    toast("Salvando na nuvem antes de sair…");try{await Promise.all(Object.keys(S.dirty).filter(k=>S.dirty[k]).map(k=>{clearTimeout(saveT[k]);return flush(k)}))}catch(e){}
+    if(Object.keys(S.dirty).some(k=>S.dirty[k])){toast("Ainda há dados não enviados (sem internet?). Conecte e tente sair de novo.");S.confirmOut=0;render();return}
+    lsSet(SK,null);lsSet(LSK+"-semconta",null);lsSet(LSK,null);lsSet(LSK+"-dirty",null);location.reload()},
   tab:el=>{S.view=el.dataset.v;S.sub=null;S.maisSub=null;lsSet(LSK+"-ui",{view:S.view});closeSheet();render();window.scrollTo(0,0)},
   search:()=>searchSheet(),
   timer:()=>timerSheet(),

@@ -52,8 +52,8 @@ h2{font-size:1.55rem} h3{font-size:1.2rem}
 /* shell */
 .shell{display:flex;min-height:calc(100% - 56px)}
 main{flex:1;min-width:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 96px;max-width:980px;margin:0 auto;width:100%}
-nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,1fr);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-nav.tabs button{background:none;border:0;padding:8px 2px 7px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.68rem;color:var(--muted);cursor:pointer}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+nav.tabs button{background:none;border:0;padding:8px 2px 7px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.64rem;min-width:0;overflow:hidden;white-space:nowrap;color:var(--muted);cursor:pointer}
 nav.tabs button svg{width:22px;height:22px}
 nav.tabs button[aria-current="page"]{color:var(--accent);font-weight:600}
 @media (min-width:900px){
@@ -415,10 +415,11 @@ const ICON={
   hoje:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   plano:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   materias:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M9 7h6"/></svg>',
+  cadernos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/></svg>',
   revisoes:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
   registro:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
   mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>'};
-const TABS=[["hoje","Hoje"],["plano","Cronograma"],["materias","Matérias"],["revisoes","Revisões"],["registro","Registro"],["mais","Mais"]];
+const TABS=[["hoje","Hoje"],["plano","Plano"],["materias","Matérias"],["cadernos","Cadernos"],["revisoes","Revisões"],["registro","Registro"],["mais","Mais"]];
 function renderTabs(){
   const due=D?dueList().filter(x=>x.late>=0).length:0;
   $("#tabs").innerHTML=TABS.map(([k,l])=>'<button data-act="tab" data-v="'+k+'" '+(S.view===k?'aria-current="page"':'')+'>'+ICON[k]+'<span>'+l+(k==="revisoes"&&due?' ('+due+')':'')+'</span></button>').join("");
@@ -956,6 +957,28 @@ async function corrView(x){const f=await fileGet(x.id).catch(()=>null);if(!f){to
   if(/^image\//.test(f.mime))openSheet('<div class="stack"><div class="row between"><h3 style="margin:0">'+esc(f.name)+'</h3><button class="btn sm ghost" data-act="closeSheet">Fechar</button></div><img src="data:'+esc(f.mime)+';base64,'+f.b64+'" style="width:100%;border-radius:8px"></div>');
   else if(AB&&AB.shareFile)AB.shareFile(f.name,f.mime,f.b64,"");else window.open(URL.createObjectURL(b64Blob(f)),"_blank")}
 
+/* ================= cadernos: índice por matéria/assunto + minhas anotações ================= */
+const CADF={port:"1mBgcUZrf2uFLET-AJ635xrgt7P7Wt0KF",adm:"1msVkWSLtxv0QNxIqBN1INzbkqcmmqQTW",const:"1eTsAKCm7FlH1UD26VE6Lsb0AvsXf3Shg",penal:"1ljeAaIwhWEPrIM1aY0EsR6aJmRxXCWlE",pp:"1Gn-XLjjZo_7swSwIMd0G0SnAgg6o__rH",legext:"1hvFVC0QlEOh0Xukjdp7YAqrwzD-g405G",civil:"1W5xJy93lQxxjh-dXhIW18YEQP4S7IG56",pm:"1p860tlu_me0dsrVwoxQQzxoQrKsP3JfP",ppm:"1KXv5qUB9Iej1ywaT7kzupsea2xln7TGL",legapl:"1Rxxq2rABavyP7-ZW_Kh6yW_DKuxPtTB5"};
+const NOTAS=()=>{const d=doc("notas");d.l=d.l||{};return d.l};
+function vCadernos(){const sk=S.cadSub||D.subjects[0].key,q=norm(S.cadQ||"").trim(),N=NOTAS();
+  let h='<div class="stack"><div class="row between"><h2 style="margin:0">Cadernos</h2><a class="btn sm" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/'+(CADF[sk]||"1yntXsVkwxTzTaP-2Q_claJBARoy-gP02")+'">📁 Pasta no Drive</a></div>'+
+  '<p class="small muted" style="margin:0">Toque no assunto para abrir a aula ou a revisão. Para complementar: edite o próprio caderno no Google Docs (caixa "Minhas notas") ou use o 📝 de cada assunto, que fica salvo na sua conta.</p>'+
+  '<div class="row" style="gap:6px;flex-wrap:wrap">'+D.subjects.map(s=>'<button class="btn sm'+(s.key===sk&&!q?" pri":"")+'" data-act="cadSub" data-k="'+s.key+'">'+esc(s.short)+'</button>').join("")+'</div>'+
+  '<input type="search" id="cadQ" placeholder="Buscar assunto em todos os cadernos" value="'+esc(S.cadQ||"")+'" data-inp="cadQ">';
+  const tps=D.topics.filter(t=>!t.dup&&(q?norm(t.n+" "+t.t+" "+subName(t.s)).includes(q):t.s===sk));
+  const groups=[];const gi={};tps.forEach(t=>{const m=CAD(t.id),k=m.aula||m.revisao?(m.aula||m.revisao):"_sem";if(!(k in gi)){gi[k]=groups.length;groups.push({k,m,ts:[]})}groups[gi[k]].ts.push(t)});
+  groups.sort((a,b)=>(a.k==="_sem")-(b.k==="_sem"));
+  h+=groups.map(g=>{const t0=g.ts[0],sess=g.m.sessao||t0.x;return '<section class="card stack" style="gap:6px"><div class="row between" style="gap:6px;flex-wrap:wrap"><b class="small">'+(g.k==="_sem"?'Ainda sem caderno':esc((q?subName(t0.s)+" · ":"")+(sess?"Sessão "+sess:"Caderno")))+'</b><span class="row" style="gap:8px">'+(g.k==="_sem"?'':matHtml(t0.id))+'</span></div><div class="list">'+
+    g.ts.map(t=>{const n=N[t.id];return '<div class="item"><div class="grow" data-act="cadTopic" data-id="'+esc(t.id)+'" style="cursor:pointer"><div class="small"><b>'+esc(t.n)+'</b> '+esc(t.t)+'</div>'+(n&&n.txt?'<div class="small muted">📝 '+esc(n.txt.slice(0,90))+(n.txt.length>90?"…":"")+'</div>':'')+'</div><button class="btn sm ghost" data-act="cadTopic" data-id="'+esc(t.id)+'" aria-label="Anotações">📝</button></div>'}).join("")+'</div></section>'}).join("")||'<p class="small muted">Nenhum assunto encontrado.</p>';
+  return h+'</div>'}
+function cadTopicSheet(id){const t=TOP[id],m=CAD(id),n=NOTAS()[id]||{};
+  openSheet('<div class="stack"><div class="row between"><div class="small muted">'+esc(subName(t.s))+(m.sessao?' · Sessão '+m.sessao:'')+'</div><button class="btn sm ghost" data-act="closeSheet">Fechar</button></div><h3 style="margin:0">'+esc(t.n+" "+t.t)+'</h3>'+
+  '<div class="row" style="gap:8px;flex-wrap:wrap">'+(m.aula?'<a class="btn pri" target="_blank" rel="noopener" href="'+esc(m.aula)+'">📘 Abrir a aula</a>':'')+(m.revisao?'<a class="btn" target="_blank" rel="noopener" href="'+esc(m.revisao)+'">🔁 Abrir a revisão</a>':'')+(!m.aula&&!m.revisao?'<span class="small muted">O caderno deste assunto ainda está sendo preparado.</span>':'')+'</div>'+
+  (m.aula?'<p class="small muted" style="margin:0">A aula abre no Google Docs da sua conta: dá para escrever direto nela (caixa "Minhas notas" no fim).</p>':'')+
+  (topicArts(t)?'<div class="small">⚖️ Lei seca: '+esc(topicArts(t))+'</div>':'')+
+  '<label class="f wide"><b>📝 Minhas anotações deste assunto</b><textarea id="cadNota" rows="9" placeholder="Ex.: questão do TEC que errei, pegadinha da banca, jurisprudência nova, artigo que caiu…">'+esc(n.txt||"")+'</textarea></label>'+
+  '<div class="row"><button class="btn pri" data-act="cadNotaSave" data-id="'+esc(id)+'">Salvar anotação</button>'+(n.date?'<span class="small muted">salva em '+fdy(n.date)+'</span>':'')+'</div></div>')}
+
 function vBackup(){
   return '<h2>Conta e backup</h2>'+acctCard()+'<section class="card stack"><p class="small" style="margin:0">'+(S.acct==="supa"?'Com a conta conectada, tudo o que você salva vai para a nuvem e aparece no site e no app (entre com o mesmo e-mail nos dois). ':supaOn()?'Sem conta, o progresso fica só neste aparelho. Entre na conta para sincronizar site e app. ':'Seu progresso fica salvo na nuvem do Claude (privado, só você vê) e também neste aparelho.')+' Exporte também um arquivo de segurança de vez em quando.</p><div class="row"><button class="btn pri" data-act="export">Exportar meus dados (.json)</button>'+(AB?'<button class="btn" data-act="androidImport">Importar backup</button>':'<label class="btn">Importar backup<input type="file" accept="application/json,.json" id="imp" data-chg="import" hidden></label>')+'</div><p class="small muted" style="margin:0">Situação da nuvem: '+({cloud:"sincronizado",loading:"conectando",slow:"sem resposta da nuvem ainda",err:"erro de conexão",local:"indisponível nesta visualização"}[S.dbState])+'.</p></section>';
 }
@@ -1031,6 +1054,8 @@ const ACT={
   forgot:async()=>{const e=$("#lgE").value.trim();if(!e){toast("Escreva seu e-mail primeiro.");return}try{await supaAuth("recover",{email:e});toast("Mandei um link de nova senha para "+e+".")}catch(x){toast("Não consegui: "+x.message)}},
   noAcct:()=>{lsSet(LSK+"-semconta",1);S.dbState="local";render()},
   syncNow:()=>{flushAll();S.pull&&S.pull();toast("Sincronizando…");setTimeout(render,2500)},
+  cadSub:el=>{S.cadSub=el.dataset.k;S.cadQ="";render();window.scrollTo(0,0)},cadTopic:el=>cadTopicSheet(el.dataset.id),
+  cadNotaSave:el=>{const id=el.dataset.id,v=$("#cadNota").value;if(v.trim())NOTAS()[id]={txt:v,date:today()};else delete NOTAS()[id];save("notas");toast("Anotação salva.");cadTopicSheet(id);render()},
   goLogin:()=>{S.dbState="login";render()},
   logout:async()=>{if(!S.confirmOut){S.confirmOut=1;render();setTimeout(()=>{S.confirmOut=0;render()},4000);return}
     toast("Salvando na nuvem antes de sair…");try{await Promise.all(Object.keys(S.dirty).filter(k=>S.dirty[k]).map(k=>{clearTimeout(saveT[k]);return flush(k)}))}catch(e){}
@@ -1133,6 +1158,7 @@ ACT.realign=el=>{const c=CFG(),v=el.dataset.v,i=c.ciclo.indexOf(v);c.cicloRef=ad
 ACT.onlyToday=el=>{const T=today();DAYS()[T]=Object.assign({},DAYS()[T],{esc:el.dataset.v});save("days");closeSheet();render()};
 const INP={sessQ:el=>{S.sessQ=el.value;deb(()=>{render();const n=$("#sessQ");if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}})},
   sq:el=>{S.sq=el.value;deb(()=>{render();const n=$("#sq");if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}})},
+  cadQ:el=>{S.cadQ=el.value;deb(()=>{render();const i=$("#cadQ");if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)},
   gq:el=>{S.q=el.value;deb(renderSearch,150)}};
 let debT;const deb=(f,ms)=>{clearTimeout(debT);debT=setTimeout(f,ms||250)};
 document.addEventListener("click",ev=>{const el=ev.target.closest("[data-act]");if(!el)return;const f=ACT[el.dataset.act];if(!f)return;
@@ -1148,7 +1174,7 @@ function render(){
   if(!D)return;
   if(S.dbState==="login"){$("#main").innerHTML=vLogin();return}
   computePlan();renderTabs();
-  const f={hoje:vHoje,plano:vPlano,materias:vMaterias,revisoes:vRevisoes,registro:vRegistro,mais:vMais}[S.view]||vHoje;
+  const f={hoje:vHoje,plano:vPlano,materias:vMaterias,cadernos:vCadernos,revisoes:vRevisoes,registro:vRegistro,mais:vMais}[S.view]||vHoje;
   const y=window.scrollY,ae=document.activeElement,fid=ae&&$("#main").contains(ae)&&ae.id;$("#main").innerHTML=f();window.scrollTo(0,y);if(fid){const n=document.getElementById(fid);n&&n.focus({preventScroll:true})}tickTimer();
 }
 let softT;

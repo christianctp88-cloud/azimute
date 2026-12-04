@@ -449,8 +449,8 @@ function vHoje(){
     const units=[...d0.done,...d0.units];
     const tUnits=units.filter(u=>u.kind==="t"),sUnits=units.filter(u=>u.kind==="s");
     const subs=[...new Set(units.map(u=>u.s))];
-    const item=(u,blk)=>{const t=TOP[u.id],done=!!P(u.id).first;const mh=blk==="dout"?matHtml(u.id):"";const ta=blk==="lei"?topicArts(t):"";const links=(ta?'<span class="small"><b>Ler: '+esc(ta)+'</b></span> ':'')+(blk==="lei"?lawLinks(t).map(l=>'<a href="'+esc(l[1])+'" target="_blank" rel="noopener" class="small">'+esc(l[0])+'</a>').join(" · "):(mh?mh+(done?'':' <button class="btn sm" data-act="okVi" data-id="'+esc(u.id)+'">ok, já vi</button>')+' <button class="btn sm ghost" data-act="fey" data-id="'+esc(u.id)+'" title="Explique com suas palavras">✍ Feynman</button>':'<span class="small muted">Caderno deste tópico ainda em preparo. Use: '+esc(DOUT[t.s]||"seu material")+'</span>'));
-      return '<div class="item'+(done?" done":"")+'"><input type="checkbox" class="ck" data-act="study" data-id="'+esc(u.id)+'" '+(done?"checked":"")+' aria-label="Marcar como estudado"><div class="grow"><div class="sj" style="color:var(--'+blk+')">'+esc(subName(t.s))+(u.sess?' · S'+u.sess:'')+'</div><div class="t">'+esc(t.n+" "+t.t)+'</div><div class="row" style="gap:8px;margin-top:2px">'+links+(blk==="dout"&&!done?'<button class="btn sm ghost" data-act="half" data-id="'+esc(u.id)+'" title="Parte 1 feita">'+(P(u.id).part?'½ feito ✓':'½')+'</button>':'')+'</div></div></div>'};
+    const item=(u,blk)=>{const t=TOP[u.id],done=blkDone(u.id,blk);const mh=blk==="dout"?matHtml(u.id):"";const ta=blk==="lei"?topicArts(t):"";const links=(ta?'<span class="small"><b>Ler: '+esc(ta)+'</b></span> ':'')+(blk==="lei"?lawLinks(t).map(l=>'<a href="'+esc(l[1])+'" target="_blank" rel="noopener" class="small">'+esc(l[0])+'</a>').join(" · "):(mh?mh+(done?'':' <button class="btn sm" data-act="okVi" data-id="'+esc(u.id)+'">ok, já vi</button>')+' <button class="btn sm ghost" data-act="fey" data-id="'+esc(u.id)+'" title="Explique com suas palavras">✍ Feynman</button>':'<span class="small muted">Caderno deste tópico ainda em preparo. Use: '+esc(DOUT[t.s]||"seu material")+'</span>'));
+      return '<div class="item'+(done?" done":"")+'"><input type="checkbox" class="ck" data-act="blk" data-b="'+blk+'" data-id="'+esc(u.id)+'" '+(done?"checked":"")+' aria-label="Marcar '+(blk==="lei"?"a lei seca":"a doutrina")+' como concluída"><div class="grow"><div class="sj" style="color:var(--'+blk+')">'+esc(subName(t.s))+(u.sess?' · S'+u.sess:'')+'</div><div class="t">'+esc(t.n+" "+t.t)+'</div><div class="row" style="gap:8px;margin-top:2px">'+links+(blk==="dout"&&!done?'<button class="btn sm ghost" data-act="half" data-id="'+esc(u.id)+'" title="Parte 1 feita">'+(P(u.id).part?'½ feito ✓':'½')+'</button>':'')+'</div></div></div>'};
     const blockHead=(cls,tag,min,sub)=>'<header><span class="tag">'+tag+'</span><span class="min num">'+hm(min)+'</span><button class="btn sm" data-act="startTimer" data-b="'+cls+'" data-s="'+esc(sub||"")+'" aria-label="Iniciar cronômetro">▶</button></header>';
     const revs=dl.filter(x=>x.late>=0);
     h+='<p class="small muted" style="margin:0">Ordem do dia (método Delta): 1º doutrina para entender, 2º lei seca para reconhecer o texto da lei, 3º questões para testar se você lembra, 4º revisões. Constância vale mais que perfeição.</p>';
@@ -1073,8 +1073,12 @@ function renderSearch(){
 }
 
 /* ================= ações ================= */
+function blkDone(id,b){const p=P(id);return !!(p.first||p[b==="lei"?"bl":"bd"])}
+function blkToggle(id,b,on){const k=b==="lei"?"bl":"bd",o=b==="lei"?"bd":"bl",p=P(id);
+  if(on){setP(id,{[k]:today()});const q=P(id);if(q.bd&&q.bl&&!q.first)setP(id,{first:today()});return}
+  const pp={[k]:undefined};if(p.first){if(!p[o])pp[o]=p.first;pp.first=undefined;pp.rev=undefined}setP(id,pp)}
 function studyToggle(id,on){
-  if(on){const p=P(id);if(!p.first)setP(id,{first:today()})}else setP(id,{first:undefined,rev:undefined});
+  if(on){const p=P(id);if(!p.first)setP(id,{first:today()})}else setP(id,{first:undefined,rev:undefined,bd:undefined,bl:undefined});
 }
 const ACT={
   simGo:()=>simStart(),simPick:el=>{S.sim.ans[S.sim.i]=+el.dataset.i;if(S.sim.i+1<S.sim.qs.length)S.sim.i++;simSheet()},simNav:el=>{S.sim.i+=+el.dataset.d;simSheet()},simEnd:()=>simFinish(),
@@ -1157,7 +1161,8 @@ const ACT={
   closeSheet:(el,ev)=>{if(ev.target===el||el.tagName==="BUTTON")closeSheet()},
   study:el=>{studyToggle(el.dataset.id,el.checked);toast(el.checked?"Marcado como estudado hoje. R1 em "+CFG().iv[0]+" dias.":"Desmarcado.");render()},
   sessDone:el=>{const n=+el.dataset.n,ps=PROG().s;if(ps[n]&&ps[n].done)ps[n]={_m:Date.now()};else ps[n]={done:today(),_m:Date.now()};save("prog");render()},
-  okVi:el=>{studyToggle(el.dataset.id,true);toast("Aula vista. R1 em "+CFG().iv[0]+" dias.");render()},
+  okVi:el=>{blkToggle(el.dataset.id,"dout",true);toast(P(el.dataset.id).first?"Aula vista. Tópico concluído: R1 em "+CFG().iv[0]+" dias.":"Aula vista. Falta a lei seca deste tópico.");render()},
+  blk:el=>{const id=el.dataset.id,b=el.dataset.b;blkToggle(id,b,el.checked);const nm=b==="lei"?"Lei seca":"Doutrina",o=b==="lei"?"a doutrina":"a lei seca";toast(el.checked?(P(id).first?nm+" concluída. Tópico completo: R1 em "+CFG().iv[0]+" dias.":nm+" concluída. Falta "+o+" deste tópico."):nm+" desmarcada.");render()},
   half:el=>{const id=el.dataset.id;setP(id,{part:P(id).part?undefined:today()});toast(P(id).part?"Parte 1 registrada. O resto volta no próximo dia, com metade do tempo.":"Parte desmarcada.");render()},
   wkStep:el=>{const W=PROG().w=PROG().w||{},T=today(),st=W[T]=W[T]||[];st[+el.dataset.i]=el.checked?1:0;save("prog");render()},
   rev:el=>{markRev(el.dataset.id);toast("Revisão registrada.");render()},

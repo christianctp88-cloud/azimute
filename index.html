@@ -873,11 +873,12 @@ function grupoRow(d,g,fut){g=g||{};const k=d.replace(/-/g,"");const mat=(kind,t)
   (g.id&&(g.oral||g.disc)?'<div class="row" style="gap:6px;flex-wrap:wrap">'+mat("oral",g.oral)+mat("disc",g.disc)+'</div>':'')+'</section>'}
 function vGrupo(){const G=REC("grupo"),sat=nextSat(),T=today(),n=8+(S.gMore||0),fut=[];for(let i=0;i<n;i++)fut.push(addD(sat,7*i));
   const by={};G.forEach(g=>{if(!by[g.date]||(g.ts||0)>(by[g.date].ts||0))by[g.date]=g});
-  const ks=Object.keys(by);if(S.gEdit&&!by[S.gEdit])ks.push(S.gEdit);const other=ks.filter(d=>!fut.includes(d)).sort((a,b)=>b.localeCompare(a));
-  return '<h2>Grupo de estudos (sábado)</h2><p class="small muted" style="margin:0">Uma questão oral e uma discursiva por semana. Preencha quantos sábados quiser, cada um tem o seu botão de salvar. Depois de salvar, toque em <b>📚 Material completo</b> para montar o estudo do tema com base no seu material.</p>'+
-  fut.map(d=>grupoRow(d,by[d],!by[d])).join("")+'<button class="btn" data-act="grupoMore">+ Mostrar mais 4 sábados</button>'+
+  const ks=Object.keys(by);if(S.gEdit&&!by[S.gEdit])ks.push(S.gEdit);
+  const up=[...new Set(fut.concat(ks.filter(d=>d>=sat)))].sort(),past=ks.filter(d=>d<sat).sort((a,b)=>b.localeCompare(a));
+  return '<h2>Grupo de estudos (sábado)</h2><p class="small muted" style="margin:0">Uma questão oral e uma discursiva por semana, do sábado mais próximo para os seguintes. Preencha quantos quiser, cada um tem o seu botão de salvar. Depois de salvar, toque em <b>📚 Material completo</b> para montar o estudo do tema com base no seu material.</p>'+
+  up.map(d=>grupoRow(d,by[d],!by[d])).join("")+'<button class="btn" data-act="grupoMore">+ Mostrar mais 4 sábados</button>'+
   '<section class="card stack"><b class="small">Outra data</b><div class="row" style="gap:6px"><input type="date" id="gOther" value=""><button class="btn sm" data-act="grupoOther">Abrir</button></div></section>'+
-  (other.length?'<h3>Outros sábados</h3>'+other.map(d=>grupoRow(d,by[d],false)).join(""):'')}
+  (past.length?'<h3>Sábados anteriores</h3>'+past.map(d=>grupoRow(d,by[d],false)).join(""):'')}
 function grupoMat(d,kind){const g=REC("grupo").filter(x=>x.date===d).sort((a,b)=>(b.ts||0)-(a.ts||0))[0];if(!g)return;const t=kind==="oral"?g.oral:g.disc;if(!t)return;
   const extra=kind==="oral"?"\nÉ para a QUESTÃO ORAL do meu grupo de estudos de sábado ("+fd(d)+"). Além do conteúdo, monte um roteiro de fala de 3 a 5 minutos (introdução, desenvolvimento em tópicos, conclusão) e 5 perguntas que o grupo pode me fazer, com resposta curta.":"\nÉ para a QUESTÃO DISCURSIVA do meu grupo de estudos de sábado ("+fd(d)+"). Além do conteúdo, inclua: os pontos que a banca espera (espelho de correção), um modelo de resposta de até 30 linhas no padrão da banca e os erros mais comuns que tiram nota.";
   S.q=t;S.ansExtra=extra;S.ansBack="closeSheet";answerSheet()}

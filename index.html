@@ -474,6 +474,7 @@ function vHoje(){
     const mq=c.minQ||3,qN=c.qSess*subs.length,qR=revs.length?c.qRev:0,qTot=qN+qR;
     h+='<div class="item"><div class="grow small muted">Regra da meta: '+c.qSess+' questões por matéria estudada hoje + '+c.qRev+' sobre os assuntos das revisões de '+CFG().iv.join(", ")+' dias. Tempo estimado: '+hm(qTot*mq)+' (cerca de '+mq+' min cada, com correção).</div></div>';
     {const md=!!(DAYS()[T]&&DAYS()[T].qm);h+='<div class="item'+(md?' done':'')+'"><input type="checkbox" class="ck" data-act="qMeta" '+(md?'checked':'')+' aria-label="Meta de questões concluída"><div class="grow"><b>Meta de hoje: '+qTot+' questões</b><div class="small muted">'+(md?'Concluída hoje ✓':'Marque quando terminar.')+'</div></div></div>'}
+    {const sets=qDayGet();if(sets.length)h+='<div class="item" style="border-left:4px solid var(--q)"><div class="grow"><b>Questões do dia, prontas para fazer</b><div class="small muted">Separadas dos seus materiais: primeiro as que você errou e estão na data de revisão, depois as que você nunca fez, depois as feitas há mais tempo.</div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">'+sets.map(st=>'<button class="btn sm'+(st.feitas>=st.qs.length?'':' pri')+'" data-act="qzDay" data-tag="'+esc(st.tag)+'">'+(st.feitas>=st.qs.length?'✓ ':'▶ ')+esc(st.label)+' ('+st.feitas+'/'+st.qs.length+')</button>').join("")+'</div></div></div>'}
     h+='<div class="item"><div class="grow"><b class="num">'+qN+'</b> questões do conteúdo de hoje'+(subs.length?' ('+c.qSess+' de cada: '+esc(subs.map(subName).join(", "))+')':'')+', com correção na hora.</div></div>';
     if(qR)h+='<div class="item"><div class="grow"><b class="num">'+qR+'</b> questões sobre os assuntos das revisões de hoje: '+esc(revSubs.join(", "))+'</div></div>';
     h+=sUnits.map(u=>{const s=D.sessions.find(x=>x.n===u.sess);return '<div class="item"><input type="checkbox" class="ck" data-act="sessDone" data-n="'+u.sess+'" aria-label="Sessão feita"><div class="grow"><div class="sj" style="color:var(--q)">'+esc(s.f)+' · S'+s.n+' · '+esc(subName(s.m))+'</div><div class="t">'+esc(s.t)+'</div>'+(matHtml("sessao|"+s.n)?'<div class="row" style="gap:8px">'+matHtml("sessao|"+s.n)+'</div>':'')+'</div></div>'}).join("");
@@ -813,6 +814,27 @@ function errDueF(){const T=today(),r=FER();return fcAll().filter(c=>r[c.k]&&r[c.
 function errCard(){const q=errDueQ().length,f=errDueF().length;if(!q&&!f)return "";return '<div class="item" style="border-left:4px solid var(--bad);padding-left:8px"><div class="grow"><b>Revisão dos seus erros</b><div class="small muted">O que você errou volta em '+CFG().iv.join(", ")+' dias. Acertou, sobe de nível; errou de novo, recomeça.</div><div class="row" style="gap:6px;margin-top:4px">'+(f?'<button class="btn sm pri" data-act="fcErr">🃏 Flashcards que errei ('+f+')</button>':'')+(q?'<button class="btn sm pri" data-act="qzErrRev">❓ Questões que errei ('+q+')</button>':'')+'</div></div></div>'}
 function topicRevBtns(id){const nf=fcAll().filter(c=>c.id===id).length,nq=qzAll().filter(q=>q.id===id).length;return (nf?'<button class="btn sm ghost" data-act="fcStudy" data-s="" data-tp="'+esc(id)+'">🃏 '+nf+'</button>':'')+(nq?'<button class="btn sm ghost" data-act="qzRevT" data-id="'+esc(id)+'">❓ '+nq+'</button>':'')}
 function qzFor(ns){return qzAll().filter(q=>ns.includes(q.n))}
+// Questões do dia prontas: 20 por matéria + 20 das revisões (sorteio fixo do dia)
+function qSub(q){const t=TOP[q.id];if(t)return t.s;const s=D.sessions.find(x=>x.n===q.n);return s?s.m:(q.id||"").split("|")[0]}
+function qStudied(q){if(q.n){const ts=BYSESS[q.n]||[];return ts.some(t=>P(t.id).first)}const t=TOP[q.id];return !!(t&&P(t.id).first)}
+function qHash(x){let h=2166136261;for(let i=0;i<x.length;i++){h^=x.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function qRank(L,n,salt){const T=today(),E=QE(),seen={};for(const r of QA())seen[r[0]]=r[1];
+  const sc=q=>{const nx=qErrNx(E[q.k]);if(nx&&nx<=T)return "0"+nx;if(!seen[q.k])return "1";return "2"+seen[q.k]};
+  return L.slice().sort((a,b)=>{const x=sc(a),y=sc(b);return x<y?-1:x>y?1:qHash(a.k+T+salt)-qHash(b.k+T+salt)}).slice(0,n)}
+function qDaySets(){const T=today(),c=CFG(),d0=PLAN.days[0]||{done:[],units:[]},units=[...d0.done,...d0.units],subs=[...new Set(units.map(u=>u.s))],ns=new Set(units.map(u=>u.sess).filter(Boolean));
+  const all=qzAll(),out=[];
+  subs.forEach(sb=>{const mine=all.filter(q=>qSub(q)===sb),hoje=mine.filter(q=>ns.has(q.n)||(q.n===0&&units.some(u=>u.id===q.id)));let L=qRank(hoje,c.qSess,sb);
+    if(L.length<c.qSess){const ks=new Set(L.map(q=>q.k));L=L.concat(qRank(mine.filter(q=>!ks.has(q.k)&&qStudied(q)),c.qSess-L.length,sb+"+"))}
+    out.push({tag:"m:"+sb,label:c.qSess+" de "+subName(sb),qs:L})});
+  const revs=dueList().filter(x=>x.late>=0);if(revs.length){const ids=new Set(revs.map(x=>x.t.id)),ss=new Set(revs.map(x=>x.t.x).filter(Boolean)),sbs=new Set(revs.map(x=>x.t.s));
+    let L=qRank(all.filter(q=>ids.has(q.id)||ss.has(q.n)),c.qRev,"rev");
+    if(L.length<c.qRev){const ks=new Set(L.map(q=>q.k));L=L.concat(qRank(all.filter(q=>!ks.has(q.k)&&sbs.has(qSub(q))&&qStudied(q)),c.qRev-L.length,"rev+"))}
+    out.push({tag:"rev",label:c.qRev+" das revisões",qs:L})}
+  return out}
+function qDayGet(){const T=today(),DD=DAYS(),dy=DD[T]||{},m=new Map(qzAll().map(q=>[q.k,q])),sets=qDaySets();
+  return sets.map(st=>{const ks=dy.qs&&dy.qs[st.tag];if(ks&&ks.length){const L=ks.map(k=>m.get(k)).filter(Boolean);if(L.length)st.qs=L}const done=new Set(QA().filter(r=>r[1]===T).map(r=>r[0]));st.feitas=st.qs.filter(q=>done.has(q.k)).length;return st})}
+function qDayFix(sets){const T=today(),DD=DAYS(),dy=DD[T]=Object.assign({},DD[T]);dy.qs=Object.assign({},dy.qs);let ch=0;sets.forEach(st=>{if(!dy.qs[st.tag]&&st.qs.length){dy.qs[st.tag]=st.qs.map(q=>q.k);ch=1}});if(ch)save("days")}
+function qDayAuto(){try{const T=today(),dy=DAYS()[T];if(!dy||!dy.qs||dy.qm)return;const sets=qDayGet();if(sets.length&&sets.every(st=>st.qs.length&&st.feitas>=st.qs.length)){DAYS()[T]=Object.assign({},dy,{qm:1});save("days");toast("Meta de questões de hoje concluída. 💪")}}catch(e){}}
 function qzStart(qs,label){if(!qs.length){toast("Ainda não há questões prontas aqui.");return}S.qz={qs,i:0,ok:0,pick:null,label,showF:false,picks:[]};qzSheet()}
 const SEM=[["vermelho","Vermelho","Não conheço a matéria","var(--bad)"],["amarelo","Amarelo","Já vi, mas não domino ou esqueci","var(--warn)"],["verde","Verde","Conheço, mas me equivoquei","var(--ok)"]];
 const MOT=[["Desconhecimento da matéria","vermelho"],["Já vi a matéria, mas não domino","amarelo"],["Desatenção","verde"],["Erro de interpretação","verde"],["Pegadinha","verde"]];
@@ -1136,10 +1158,11 @@ const ACT={
   fcReset:el=>{delete FCD().e[el.dataset.k];save("fc");S.fcEdit=null;fcSheet()},
   fcSusp:el=>{FCD().x[el.dataset.k]=today();save("fc");S.fcEdit=null;toast("Cartão suspenso.");fcSheet();softRender()},
   qzSess:el=>qzStart(qzFor([+el.dataset.n]),"Questões S"+el.dataset.n),
+  qzDay:el=>{const sets=qDayGet();qDayFix(sets);const st=sets.find(x=>x.tag===el.dataset.tag);if(!st)return;const T=today(),done=new Set(QA().filter(r=>r[1]===T).map(r=>r[0]));const L=st.qs.filter(q=>!done.has(q.k)).concat(st.qs.filter(q=>done.has(q.k)));qzStart(L,"Questões do dia: "+st.label)},
   qzToday:el=>qzStart(qzFor(el.dataset.ns.split(",").map(Number)),"Questões de hoje"),
   qzOne:el=>qzStart(qzAll().filter(q=>q.k===el.dataset.k),"Refazer"),
   qzErrs:()=>{const L=QE();qzStart(qzAll().filter(q=>L[q.k]&&!L[q.k].ok),"Refazer as que errei")},
-  qzPick:el=>{const z=S.qz;if(!z||z.pick!==null)return;const q=z.qs[z.i];z.pick=+el.dataset.i;(z.picks=z.picks||[])[z.i]=z.pick;S.errSem="";S.errMot="";qaLog(q,z.pick===q.c);if(z.pick===q.c){z.ok++;const e=QE()[q.k];if(e){if(z.errRev){if(!e.nx&&!e.fim)Object.assign(e,{lv:0});errHit(e);if(e.fim)e.ok=today()}else e.ok=today();save("qerr")}}else{QE()[q.k]=errMiss({date:today(),pick:z.pick,n:q.n});save("qerr")}qzSheet()},
+  qzPick:el=>{const z=S.qz;if(!z||z.pick!==null)return;const q=z.qs[z.i];z.pick=+el.dataset.i;(z.picks=z.picks||[])[z.i]=z.pick;S.errSem="";S.errMot="";qaLog(q,z.pick===q.c);qDayAuto();if(z.pick===q.c){z.ok++;const e=QE()[q.k];if(e){if(z.errRev){if(!e.nx&&!e.fim)Object.assign(e,{lv:0});errHit(e);if(e.fim)e.ok=today()}else e.ok=today();save("qerr")}}else{QE()[q.k]=errMiss({date:today(),pick:z.pick,n:q.n});save("qerr")}qzSheet()},
   qzF:()=>{S.qz.showF=!S.qz.showF;qzSheet()},
   qzNext:()=>{const z=S.qz;z.i++;const p=(z.picks||[])[z.i];z.pick=p===undefined?null:p;z.showF=false;S.errSem="";S.errMot="";qzSheet()},
   qzPrev:()=>{const z=S.qz;if(!z||z.i<=0)return;z.i--;const p=(z.picks||[])[z.i];z.pick=p===undefined?null:p;z.showF=false;S.errSem="";S.errMot="";qzSheet()},

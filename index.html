@@ -646,7 +646,7 @@ function timerSheet(){
   const t=TM(),T=today();const per={};allLog().filter(e=>e.date===T).forEach(e=>{const k=e.m||"_";per[k]=(per[k]||0)+(+e.min||0)});
   openSheet('<div class="stack"><div class="row between"><h3>Cronômetro de estudo</h3><button class="btn sm ghost" data-act="closeSheet">Fechar</button></div><div class="timerbig" id="bigClock">'+fmtClock(tElapsed())+'</div>'+
   '<div class="form"><label class="f">Matéria<select id="tmM" data-chg="tmM">'+subjOptions(t.m,true)+'</select></label><label class="f wide">Assunto<select id="tmT" data-chg="tmT">'+topicOptions(t.m,t.tp)+'</select></label><label class="f">Bloco<select id="tmB" data-chg="tmB">'+["lei","rev","dout","q","disc","outro"].map(k=>'<option value="'+k+'"'+(t.b===k?" selected":"")+'>'+BLK[k]+'</option>').join("")+'</select></label><label class="f wide">O que está estudando (opcional)<input type="text" id="tmTxt" data-chg="tmTxt" value="'+esc(t.txt||"")+'"></label><label class="f">Questões feitas<input type="number" min="0" id="tmQ" data-chg="tmQ" value="'+esc(t.qt||"")+'"></label><label class="f">Questões certas<input type="number" min="0" id="tmOk" data-chg="tmOk" value="'+esc(t.qok||"")+'"></label><label class="f">Páginas lidas<input type="number" min="0" id="tmPg" data-chg="tmPg" value="'+esc(t.pg||"")+'"></label></div>'+
-  '<label class="row small" style="gap:8px"><input type="checkbox" data-act="tmPomo"'+(t.pomo?" checked":"")+'> Modo pomodoro (25 min de estudo, 5 de pausa; a cada 4, pausa de 15). Só o tempo de estudo vai para o registro.</label>'+
+  (()=>{const p=pomoCfg(),inp=(k,v,l)=>'<label class="f">'+l+'<input type="number" min="1" max="240" value="'+v+'" data-chg="pomoSet" data-k="'+k+'" style="width:80px"></label>';return '<label class="row small" style="gap:8px"><input type="checkbox" data-act="tmPomo"'+(t.pomo?" checked":"")+'> Modo pomodoro: '+p.s+' min de estudo, '+p.b+' de descanso; a cada '+p.n+', descanso de '+p.l+'. O cronômetro não para: ele só dá o sinal no fim de cada etapa.</label>'+(t.pomo?'<div class="form">'+inp("pomoS",p.s,"Estudo (min)")+inp("pomoB",p.b,"Descanso (min)")+inp("pomoL",p.l,"Descanso longo (min)")+inp("pomoN",p.n,"Pomodoros até o longo")+'</div>':'')})()+
   '<div id="pomoInfo" class="small muted">'+pomoInfo()+'</div>'+
   '<div class="row">'+(t.run?'<button class="btn" data-act="tmPause">Pausar</button>':'<button class="btn pri" data-act="tmStart">'+(t.acc?"Continuar":"Iniciar")+'</button>')+'<button class="btn" data-act="tmStop" '+(!t.run&&tElapsed()<1000?"disabled":"")+'>Parar e salvar no registro</button>'+(tElapsed()>0?'<button class="btn ghost danger" data-act="tmReset">Descartar</button>':'')+'</div>'+
   '<div><span class="lbl">Hoje por matéria</span><div class="list">'+(Object.keys(per).length?Object.keys(per).map(k=>'<div class="item"><div class="grow">'+esc(subName(k==="_"?"":k)||"Sem matéria")+'</div><b class="num">'+hm(per[k])+'</b></div>').join(""):'<p class="small muted">Nada registrado hoje.</p>')+'</div></div></div>');
@@ -654,12 +654,14 @@ function timerSheet(){
 let wake=null;
 async function wakeOn(){try{wake=await navigator.wakeLock.request("screen")}catch(e){}}
 function beep(){try{navigator.vibrate&&navigator.vibrate([400,200,400])}catch(e){}try{const C=new (window.AudioContext||window.webkitAudioContext)(),o=C.createOscillator(),g=C.createGain();o.frequency.value=880;o.connect(g);g.connect(C.destination);g.gain.value=.25;o.start();setTimeout(()=>{o.stop();C.close()},700)}catch(e){}}
-function pomoInfo(){const t=TM();if(!t.pomo)return"";const n=t.pn||0;
-  if(t.brk){const r=t.brk-Date.now();return r>0?"☕ Pausa: faltam "+fmtClock(r)+". Levante, beba água.":"⏰ Pausa encerrada. Toque em Continuar."}
-  return "🍅 Pomodoros feitos: "+n+" · próximo termina em "+fmtClock(Math.max(0,(n+1)*1500000-tElapsed()))}
-function pomoCheck(){const t=TM();if(!t.pomo)return;
-  if(t.run&&tElapsed()>=((t.pn||0)+1)*1500000){t.acc=tElapsed();t.run=false;t.pn=(t.pn||0)+1;t.brk=Date.now()+(t.pn%4===0?900000:300000);t.bb=0;save("timer");beep();toast("🍅 Pomodoro "+t.pn+" concluído! Hora da pausa.");if($("#bigClock"))timerSheet()}
-  else if(t.brk&&!t.bb&&Date.now()>=t.brk){t.bb=1;save("timer");beep();toast("⏰ Fim da pausa. Volte ao estudo!")}}
+function pomoCfg(){const c=CFG(),v=(k,d)=>Math.max(1,Math.round(+c[k]||d));return {s:v("pomoS",25),b:v("pomoB",5),l:v("pomoL",15),n:v("pomoN",4)}}
+function pomoPhase(e){const p=pomoCfg(),SS=p.s*60000,B=p.b*60000,L=p.l*60000,cyc=p.n*SS+(p.n-1)*B+L,k=Math.floor(e/cyc);let r=e-k*cyc,idx=k*2*p.n;
+  for(let i=0;i<p.n;i++){const num=k*p.n+i+1;if(r<SS)return {i:idx,st:1,left:SS-r,num};r-=SS;idx++;const bl=i<p.n-1?B:L;if(r<bl)return {i:idx,st:0,left:bl-r,num,long:i===p.n-1,len:bl};r-=bl;idx++}return {i:idx,st:1,left:0,num:0}}
+function pomoInfo(){const t=TM();if(!t.pomo)return"";const ph=pomoPhase(tElapsed());
+  return ph.st?"🍅 Estudo · pomodoro "+ph.num+" · faltam "+fmtClock(ph.left):"☕ Descanso"+(ph.long?" longo":"")+" · faltam "+fmtClock(ph.left)+" (o cronômetro segue correndo)"}
+function pomoCheck(){const t=TM();if(!t.pomo||!t.run)return;const ph=pomoPhase(tElapsed());
+  if(t.ph===undefined||t.ph===null||ph.i<t.ph){t.ph=ph.i;save("timer");return}
+  if(ph.i>t.ph){t.ph=ph.i;save("timer");beep();toast(ph.st?"⏰ Fim do descanso. Volte ao estudo!":"🍅 Pomodoro "+ph.num+" concluído! Descanso de "+Math.round(ph.len/60000)+" min. O cronômetro segue correndo.")}}
 function tickTimer(){
   pomoCheck();const pi=$("#pomoInfo");if(pi)pi.textContent=pomoInfo();
   const t=TM(),el=$("#timerTxt"),b=$("#btnTimer");if(!el)return;
@@ -1180,7 +1182,7 @@ const ACT={
   delLog:el=>{const id=el.dataset.id;if(S.confirmDel!==id){S.confirmDel=id;logSheet(id);return}removeLog(id);S.confirmDel=null;closeSheet();toast("Registro apagado.");render()},
   startTimer:el=>{const t=TM();if(!t.run&&!(t.acc>0)){t.m=el.dataset.s||t.m||"";t.b=el.dataset.b||"lei"}timerSheet()},
   tmStart:()=>{const t=TM();t.m=$("#tmM").value;t.b=$("#tmB").value;t.txt=$("#tmTxt").value;delete t.brk;t.run=true;t.start=Date.now();t.day=t.day||today();t.ini=t.ini||new Date().toTimeString().slice(0,5);save("timer");wakeOn();AB&&AB.keepScreenOn(true);timerSheet();tickTimer()},
-  tmPomo:el=>{const t=TM();t.pomo=el.checked;if(!t.pomo){delete t.brk}save("timer");timerSheet()},
+  tmPomo:el=>{const t=TM();t.pomo=el.checked;delete t.brk;t.ph=pomoPhase(tElapsed()).i;save("timer");timerSheet()},
   tmPause:()=>{const t=TM();t.acc=tElapsed();t.run=false;save("timer");AB&&AB.keepScreenOn(false);timerSheet();tickTimer()},
   tmStop:()=>{const t=TM(),ms=tElapsed(),min=Math.max(1,Math.round(ms/60000));const date=t.day||today();
     addLog({id:uid(),date,esc:escOf(date),ini:t.ini||"",fim:new Date().toTimeString().slice(0,5),min,m:$("#tmM").value,tp:$("#tmT").value,qt:+$("#tmQ").value||0,qok:+$("#tmOk").value||0,pg:+$("#tmPg").value||0,kind:$("#tmB").value,txt:$("#tmTxt").value.trim(),obs:"cronômetro"});
@@ -1228,6 +1230,7 @@ const CHG={
   tObs:el=>{setP(el.dataset.id,{obs:el.value})},
   tmM:el=>{TM().m=el.value;TM().tp="";save("timer");const x=$("#tmT");if(x)x.innerHTML=topicOptions(el.value,"")},tmT:el=>{TM().tp=el.value;save("timer")},tmQ:el=>{TM().qt=el.value;save("timer")},tmOk:el=>{TM().qok=el.value;save("timer")},tmPg:el=>{TM().pg=el.value;save("timer")},lM:el=>{const x=$("#lT");if(x)x.innerHTML=topicOptions(el.value,"")},tmB:el=>{TM().b=el.value;save("timer")},tmTxt:el=>{TM().txt=el.value;save("timer")},
   cfg:el=>{CFG()[el.dataset.k]=el.value;save("config");softRender()},
+  pomoSet:el=>{const v=Math.round(+el.value);if(!(v>=1)){toast("Use um número de minutos.");return}const nv=Math.min(240,v);if(pomoCfg()[el.dataset.k.slice(4).toLowerCase()]===nv&&CFG()[el.dataset.k])return;CFG()[el.dataset.k]=nv;save("config");const t=TM();t.ph=pomoPhase(tElapsed()).i;save("timer");setTimeout(()=>{if($("#bigClock"))timerSheet()},0)},
   cfgN:el=>{CFG()[el.dataset.k]=+el.value||0;save("config");softRender()},
   esc:el=>{const e=CFG().escalas[+el.dataset.i];e[el.dataset.k]=el.dataset.k==="h"?(+el.value||0):el.value;save("config");softRender()},
   ciclo:el=>{CFG().ciclo[+el.dataset.i]=el.value;save("config");render()},

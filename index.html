@@ -56,7 +56,7 @@ h2{font-size:1.55rem} h3{font-size:1.2rem}
 #btnNav{display:none}@media (min-width:900px){#btnNav{display:inline-flex}html.navOff nav.tabs{display:none}}
 .shell{display:flex;min-height:calc(100% - 56px)}
 main{flex:1;min-width:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 96px;max-width:980px;margin:0 auto;width:100%}
-nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(8,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 nav.tabs button{background:none;border:0;padding:8px 2px 7px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.64rem;min-width:0;overflow:hidden;white-space:nowrap;color:var(--muted);cursor:pointer}
 nav.tabs button svg{width:22px;height:22px}
 nav.tabs button[aria-current="page"]{color:var(--accent);font-weight:600}
@@ -443,8 +443,9 @@ const ICON={
   cadernos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/></svg>',
   revisoes:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
   registro:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+  fichas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>'};
-const TABS=[["hoje","Hoje"],["plano","Plano"],["cadernos","Cadernos"],["cards","Treino"],["revisoes","Revisões"],["registro","Registro"],["mais","Mais"]];
+const TABS=[["hoje","Hoje"],["plano","Plano"],["cadernos","Cadernos"],["cards","Treino"],["revisoes","Revisões"],["registro","Registro"],["fichas","Fichas"],["mais","Mais"]];
 function renderTabs(){
   const due=D?dueList().filter(x=>x.late>=0).length:0;
   $("#tabs").innerHTML=TABS.map(([k,l])=>'<button data-act="tab" data-v="'+k+'" '+(S.view===k?'aria-current="page"':'')+'>'+ICON[k]+'<span>'+l+(k==="revisoes"&&due?' ('+due+')':'')+'</span></button>').join("");
@@ -991,7 +992,7 @@ function mdLite(t){return esc(t).replace(/^### (.*)$/gm,'<b>$1</b>').replace(/^#
 function tutorSheet(){const T=S.tutor=S.tutor||{m:[]};const key=GKEY();
   let h='<div class="row between"><h3 style="margin:0">🤖 Tutor</h3><div class="row" style="gap:6px">'+(S.qz?'<button class="btn sm" data-act="qzBackT">◀ Voltar à questão</button>':'')+'<button class="btn sm ghost" data-act="closeSheet">Fechar</button></div></div>';
   if(!key)return openSheet(h+'<p class="small">O tutor usa a sua chave GRATUITA do Google Gemini. Ela fica salva só neste aparelho (não vai para a nuvem nem para o site).</p><ol class="small"><li>Abra <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">aistudio.google.com/app/apikey</a> com a sua conta Google.</li><li>Toque em "Create API key" (Criar chave) e copie.</li><li>Cole abaixo e salve.</li></ol><input type="password" id="gkIn" placeholder="Cole a chave aqui (começa com AIza…)" autocomplete="off"><div class="row"><button class="btn pri" data-act="gkSave">Salvar chave</button></div>');
-  h+='<p class="small muted" style="margin:0">Pergunte sobre qualquer assunto do edital. O tutor recebe junto os trechos da sua lei seca e dos seus cadernos.</p><div class="list" id="tutLog">'+T.m.map(m=>'<div class="card small" style="white-space:pre-wrap;'+(m.r==="u"?'border-left:4px solid var(--accent)':'border-left:4px solid var(--ok)')+'">'+(m.r==="u"?'<b>Você:</b> '+esc(m.show||m.t):mdLite(m.t))+'</div>').join("")+(T.busy?'<div class="small muted">Pensando… (junta o seu material e consulta o Gemini)</div>':'')+'</div>';
+  h+='<p class="small muted" style="margin:0">Pergunte sobre qualquer assunto do edital. O tutor recebe junto os trechos da sua lei seca e dos seus cadernos.</p><div class="list" id="tutLog">'+T.m.map(m=>'<div class="card small" style="white-space:pre-wrap;'+(m.r==="u"?'border-left:4px solid var(--accent)':'border-left:4px solid var(--ok)')+'">'+(m.r==="u"?'<b>Você:</b> '+esc(m.show||m.t):mdLite(m.t)+'<div class="row" style="margin-top:6px"><button class="btn sm ghost" data-act="tutFicha" data-i="'+T.m.indexOf(m)+'">💾 Salvar em ficha</button></div>')+'</div>').join("")+(T.busy?'<div class="small muted">Pensando… (junta o seu material e consulta o Gemini)</div>':'')+'</div>';
   h+='<textarea id="tutIn" rows="3" placeholder="Ex.: qual a diferença entre excesso e desvio de poder?"></textarea><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn pri" data-act="tutSend"'+(T.busy?' disabled':'')+'>Perguntar</button>'+(T.m.length?'<button class="btn sm ghost" data-act="tutNew">Nova conversa</button>':'')+'<button class="btn sm ghost" data-act="gkDel">Trocar chave</button></div>';
   openSheet(h);const lg=$("#tutLog");if(lg&&lg.lastElementChild)lg.lastElementChild.scrollIntoView({block:"nearest"})}
 async function tutorAsk(text,show){const T=S.tutor=S.tutor||{m:[]};if(!text||T.busy)return;T.busy=1;const ctx=await tutorCtx(text);T.m.push({r:"u",t:text+(ctx?"\n\nMEU MATERIAL (use primeiro):\n"+ctx:""),show:show||text});tutorSheet();
@@ -1123,6 +1124,33 @@ async function answerSheet(){const q0=(S.q||"").trim(),xtra=S.ansExtra||"",back=
   if(!tps.length&&!fcs.length&&!A.length&&!qs.length)h+='<p class="small muted">Não achei esse assunto no seu material. Use os botões acima para pesquisar.</p>';
   openSheet(h+'</div>')}
 
+/* ================= fichas ================= */
+const FICH=()=>{const d=doc("fichas");d.l=d.l||[];return d.l};
+const FSRC=["Tutor (Gemini)","Gemini","Claude","NotebookLM","Doutrina","Aula","Lei seca","Jurisprudência","Outro"];
+const FMIME=/^image\/|pdf|msword|wordprocessingml|^text\/plain/;
+function fiIcon(m){return /^image\//.test(m)?"🖼️":/pdf/.test(m)?"📄":/word/.test(m)?"📝":"📎"}
+function fiList(){const f=S.fiF||{},tx=norm(f.q||"").trim(),D0=new Set(doc("fichas").del||[]);return FICH().filter(x=>!D0.has(x.id)&&(!f.s||x.s===f.s)&&(!tx||norm(x.t+" "+x.txt+" "+(topLabel(x.tp)||"")+" "+(x.src||"")).includes(tx))).sort((a,b)=>(b._m||0)-(a._m||0))}
+function vFichas(){if(S.fiEd)return fiEditor();if(S.fiOpen){const x=FICH().find(y=>y.id===S.fiOpen);if(x)return fiView(x);S.fiOpen=null}
+  const f=S.fiF=S.fiF||{},L=fiList(),by={};L.forEach(x=>{(by[x.s||""]=by[x.s||""]||[]).push(x)});
+  let h='<div class="stack"><div class="row between"><h2 style="margin:0">Fichas</h2><button class="btn pri" data-act="fiNew">+ Nova ficha</button></div><p class="small muted" style="margin:0">Fichas de assuntos pontuais, dissecados: cole respostas do Tutor, Gemini, Claude, doutrina e anexe fotos, prints, PDF ou Word. Tudo sincroniza entre o celular e o site.</p>';
+  h+='<div class="form"><label class="f">Matéria<select data-chg="fiFs">'+subjOptions(f.s||"",true)+'</select></label><label class="f wide">Buscar<input type="search" data-chg="fiFq" value="'+esc(f.q||"")+'" placeholder="Palavra, assunto, fonte…"></label></div>';
+  if(!L.length)return h+'<p class="small muted">'+(FICH().length?'Nenhuma ficha com esse filtro.':'Nenhuma ficha ainda. Toque em + Nova ficha, ou salve uma resposta do 🤖 Tutor.')+'</p></div>';
+  h+=Object.keys(by).sort((a,b)=>(subName(a)||"~").localeCompare(subName(b)||"~")).map(sb=>'<section class="card stack"><h3 style="margin:0">'+esc(subName(sb)||"Sem matéria")+' <span class="chip">'+by[sb].length+'</span></h3><div class="list">'+by[sb].map(x=>'<div class="item" data-act="fiOpen" data-id="'+esc(x.id)+'" role="button" tabindex="0" style="cursor:pointer"><div class="grow"><b>'+esc(x.t||"Sem título")+'</b>'+(x.tp?'<div class="small muted">'+esc(topLabel(x.tp))+'</div>':'')+'<div class="small">'+esc((x.txt||"").replace(/\s+/g," ").slice(0,140))+((x.txt||"").length>140?'…':'')+'</div><div class="row" style="gap:6px">'+(x.src?'<span class="chip">'+esc(x.src)+'</span>':'')+((x.files||[]).length?'<span class="chip">📎 '+x.files.length+'</span>':'')+'<span class="small muted">'+fdy(x.date||today())+'</span></div></div></div>').join("")+'</div></section>').join("");
+  return h+'</div>'}
+function fiView(x){setTimeout(fiLoadImgs,30);return '<div class="stack"><div class="row between"><button class="btn sm" data-act="fiBack">◀ Fichas</button><div class="row" style="gap:6px"><button class="btn sm" data-act="fiEdit" data-id="'+esc(x.id)+'">✎ Editar</button><button class="btn sm ghost" data-act="fiDel" data-id="'+esc(x.id)+'">Apagar</button></div></div><section class="card stack"><div class="small muted">'+(x.tp?esc(topLabel(x.tp)):esc(subName(x.s)||"Sem matéria"))+'</div><h2 style="margin:0">'+esc(x.t||"Sem título")+'</h2><div class="row" style="gap:6px">'+(x.src?'<span class="chip">'+esc(x.src)+'</span>':'')+'<span class="small muted">'+fdy(x.date||today())+'</span></div><div style="white-space:pre-wrap;line-height:1.55">'+mdLite(x.txt||"")+'</div></section>'+((x.files||[]).length?'<section class="card stack"><h3 style="margin:0">Anexos</h3>'+x.files.map(F=>/^image\//.test(F.mime)?'<figure style="margin:0"><img data-fid="'+esc(F.fid)+'" alt="'+esc(F.name)+'" style="max-width:100%;border-radius:10px;border:1px solid var(--line);min-height:40px"><figcaption class="small muted">'+esc(F.name)+' · <a href="#" data-act="fiFile" data-fid="'+esc(F.fid)+'">abrir</a></figcaption></figure>':'<button class="btn" data-act="fiFile" data-fid="'+esc(F.fid)+'" style="justify-content:flex-start">'+fiIcon(F.mime)+' '+esc(F.name)+'</button>').join("")+'</section>':'')+'</div>'}
+async function fiLoadImgs(){for(const im of document.querySelectorAll('img[data-fid]')){if(im.src)continue;const f=await fileGet("fi-"+im.dataset.fid).catch(()=>null);if(f&&f.b64)im.src="data:"+f.mime+";base64,"+f.b64;else im.alt="(imagem não encontrada neste aparelho nem na nuvem)"}}
+function fiEditor(){const e=S.fiEd,pend=e.pend||[];return '<div class="stack"><div class="row between"><button class="btn sm" data-act="fiCancel">◀ Cancelar</button><b>'+(e.id&&FICH().some(x=>x.id===e.id)?'Editar ficha':'Nova ficha')+'</b></div><section class="card stack"><div class="form">'+
+  '<label class="f wide">Título<input id="fiT" value="'+esc(e.t||"")+'" placeholder="Ex.: Excesso x desvio de poder"></label>'+
+  '<label class="f">Matéria<select id="fiS" data-chg="fiS">'+subjOptions(e.s||"",true)+'</select></label>'+
+  '<label class="f wide">Assunto do edital<select id="fiTp">'+(e.s?'<option value="">— geral da matéria —</option>'+topicOptions(e.s,e.tp||""):'<option value="">— escolha a matéria —</option>')+'</select></label>'+
+  '<label class="f">Fonte<select id="fiSrc">'+FSRC.map(x=>'<option'+(e.src===x?' selected':'')+'>'+esc(x)+'</option>').join("")+'</select></label>'+
+  '<label class="f wide">Texto da ficha<textarea id="fiTx" rows="14" placeholder="Cole aqui a resposta do Tutor, do Gemini, do Claude, trechos de doutrina, seus esquemas…">'+esc(e.txt||"")+'</textarea></label></div>'+
+  '<div class="stack" style="gap:6px"><b class="small">Anexos</b>'+(e.files||[]).map((F,i)=>'<div class="row" style="gap:6px"><span class="chip">'+fiIcon(F.mime)+' '+esc(F.name)+'</span><button class="btn sm ghost" data-act="fiRmF" data-i="'+i+'">remover</button></div>').join("")+pend.map((F,i)=>'<div class="row" style="gap:6px"><span class="chip ok">'+fiIcon(F.mime)+' '+esc(F.name)+' (novo)</span><button class="btn sm ghost" data-act="fiRmP" data-i="'+i+'">remover</button></div>').join("")+
+  '<div class="row">'+(AB?'<button class="btn" data-act="fiPick">📎 Foto, print, PDF ou Word</button>':'<label class="btn">📎 Foto, print, PDF ou Word<input type="file" multiple accept="image/*,application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.txt" data-chg="fiFile" hidden></label>')+'</div><span class="small muted">Até ~4 MB por arquivo (fotos grandes são reduzidas). Os anexos ficam na sua conta e abrem no celular e no site.</span></div>'+
+  '<div class="row"><button class="btn pri" data-act="fiSave">Salvar ficha</button></div></section></div>'}
+function fiKeep(){const e=S.fiEd;if(!e)return;const v=id=>($(id)||{}).value;if($("#fiT")){e.t=v("#fiT");e.s=v("#fiS");e.tp=v("#fiTp");e.src=v("#fiSrc");e.txt=v("#fiTx")}}
+async function fiAttach(f){if(!f||!f.b64){toast("Não consegui ler o arquivo.");return}if(!f.mime&&/\.docx?$/i.test(f.name))f.mime=/x$/i.test(f.name)?"application/vnd.openxmlformats-officedocument.wordprocessingml.document":"application/msword";if(!FMIME.test(f.mime||"")){toast("Use foto, print, PDF, Word ou texto.");return}f=await shrinkImg(f);if(f.b64.length>6e6){toast("Arquivo grande demais (máx. ~4 MB).");return}fiKeep();const e=S.fiEd;if(!e)return;(e.pend=e.pend||[]).push(f);render();toast("Anexado: "+f.name)}
+function fiNewFrom(o){S.view="fichas";S.fiOpen=null;S.fiEd=Object.assign({id:uid(),files:[],pend:[],src:"Outro"},o||{});closeSheet();render();window.scrollTo(0,0)}
 /* ================= arquivos (foto/PDF da discursiva) ================= */
 // ficam fora do S.docs (não pesam no aparelho): nuvem = linha "cf-<id>" no Supabase; local = IndexedDB
 const IDB=()=>new Promise((ok,no)=>{try{const r=indexedDB.open("azimute-files",1);r.onupgradeneeded=()=>r.result.createObjectStore("f");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}});
@@ -1132,7 +1160,7 @@ async function fileGet(id){let f=null;try{f=await idbDo("readonly",st=>st.get(id
   if(!f&&S.acct==="supa"){const rows=await supaReq("GET","azimute_docs?select=data&name=eq.cf-"+encodeURIComponent(id));f=rows&&rows[0]&&rows[0].data;if(f)try{await idbDo("readwrite",st=>st.put(f,id))}catch(e){}}return f}
 function b64Blob(f){const bin=atob(f.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:f.mime})}
 function shrinkImg(f){return new Promise(ok=>{if(!/^image\//.test(f.mime)||f.b64.length<600000)return ok(f);const im=new Image();im.onload=()=>{const k=Math.min(1,1800/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);const d=c.toDataURL("image/jpeg",0.8);ok({name:f.name.replace(/\.\w+$/,"")+".jpg",mime:"image/jpeg",b64:d.split(",")[1]})};im.onerror=()=>ok(f);im.src="data:"+f.mime+";base64,"+f.b64})}
-async function corrAttach(f){if(!f||!f.b64){toast("Não consegui ler o arquivo.");return}if(!/^image\/|pdf/.test(f.mime||"")){toast("Use uma foto (JPG, PNG) ou um PDF.");return}
+async function corrAttach(f){if(S.fileTarget==="ficha")return fiAttach(f);if(!f||!f.b64){toast("Não consegui ler o arquivo.");return}if(!/^image\/|pdf/.test(f.mime||"")){toast("Use uma foto (JPG, PNG) ou um PDF.");return}
   if(S.fileTarget==="fey"){f=await shrinkImg(f);if(f.b64.length>6e6){toast("Arquivo grande demais (máx. ~4 MB).");return}S.feyFile=f;feySheet(S.feyId);toast("Arquivo carregado: "+f.name);return}
   S.cd={t:$("#cT")&&$("#cT").value,m:$("#cM")&&$("#cM").value,e:$("#cE")&&$("#cE").value,r:$("#cR")&&$("#cR").value};f=await shrinkImg(f);if(f.b64.length>6e6){toast("Arquivo grande demais (máx. ~4 MB). Tire a foto com menos resolução ou divida o PDF.");return}S.corrFile=f;render();toast("Arquivo carregado: "+f.name)}
 window.__onBin=t=>{try{corrAttach(JSON.parse(t))}catch(e){toast("Não consegui ler o arquivo.")}};
@@ -1319,6 +1347,19 @@ const ACT={
   fcMore:()=>{S.fcMore=1;S.fcTreino=1;fcSheet()},
   fcRedo:()=>{S.fcTreino=0;S.fcFlt=null;S.fcShow=false;S.fcEdit=null;fcReset0();S.fcRedo=1;fcSheet()},
   fcEnd:()=>{clearTimeout(S.fcWT);if((S.fcHist||[]).length)pageOpen(fcEndStats());else ACT.fcHome()},
+  tutFicha:el=>{const T=S.tutor||{m:[]},i=+el.dataset.i,a=T.m[i],u=T.m[i-1]||{};if(!a)return;const q=S.qz&&S.qz.qs[S.qz.i],tp=q&&q.id&&TOP[q.id]?q.id:"";fiNewFrom({t:(u.show||"").slice(0,90),txt:a.t,src:"Tutor (Gemini)",s:tp?TOP[tp].s:"",tp})},
+  fiNew:()=>fiNewFrom({s:(S.fiF||{}).s||""}),
+  fiOpen:el=>{S.fiOpen=el.dataset.id;S.fiEd=null;render();window.scrollTo(0,0)},
+  fiBack:()=>{S.fiOpen=null;render()},
+  fiCancel:()=>{const back=S.fiEd&&FICH().some(x=>x.id===S.fiEd.id)?S.fiEd.id:null;S.fiEd=null;S.fiOpen=back;render()},
+  fiEdit:el=>{const x=FICH().find(y=>y.id===el.dataset.id);if(!x)return;S.fiEd=JSON.parse(JSON.stringify(x));S.fiEd.pend=[];render();window.scrollTo(0,0)},
+  fiDel:el=>{const id=el.dataset.id,L=FICH(),i=L.findIndex(x=>x.id===id);if(i<0)return;if(S.fiDelAsk!==id){S.fiDelAsk=id;toast("Toque em Apagar de novo para confirmar.");return}S.fiDelAsk=null;L.splice(i,1);tomb("fichas",id);save("fichas");S.fiOpen=null;toast("Ficha apagada.");render()},
+  fiPick:()=>{fiKeep();S.fileTarget="ficha";AB&&AB.pickBinary&&AB.pickBinary()},
+  fiRmF:el=>{fiKeep();S.fiEd.files.splice(+el.dataset.i,1);render()},
+  fiRmP:el=>{fiKeep();S.fiEd.pend.splice(+el.dataset.i,1);render()},
+  fiSave:async()=>{fiKeep();const e=S.fiEd;if(!e)return;if(!(e.t||"").trim()&&!(e.txt||"").trim()){toast("Escreva um título ou um texto.");return}const files=(e.files||[]).slice();let off=0;for(const F of (e.pend||[])){const fid=uid();try{await filePut("fi-"+fid,F)}catch(x){off=1}files.push({fid,name:F.name,mime:F.mime})}
+    const o={id:e.id,t:(e.t||"").trim(),s:e.s||"",tp:e.tp||"",src:e.src||"",txt:e.txt||"",files,date:e.date||today(),_m:Date.now()},L=FICH(),i=L.findIndex(x=>x.id===o.id);if(i>=0)L[i]=o;else L.push(o);save("fichas");S.fiEd=null;S.fiOpen=o.id;toast(off?"Ficha salva. O anexo ficou só neste aparelho por enquanto (sem conexão).":"Ficha salva.");render();window.scrollTo(0,0)},
+  fiFile:async(el,ev)=>{ev&&ev.preventDefault&&ev.preventDefault();const f=await fileGet("fi-"+el.dataset.fid).catch(()=>null);if(!f){toast("Arquivo não encontrado neste aparelho nem na nuvem.");return}if(AB&&AB.shareFile){AB.shareFile(f.name,f.mime,f.b64,"");return}const u=URL.createObjectURL(b64Blob(f));const a=document.createElement("a");a.href=u;a.target="_blank";if(!/^image\/|pdf/.test(f.mime))a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(u);a.remove()},60000)},
   fcHome:()=>{S.fcFlt=null;S.fcTreino=0;S.view="hoje";S.pgH="";render();window.scrollTo(0,0)},
   fcFlip:()=>{const el=$("#fcCard");S.fcShow=!S.fcShow;if(el){el.classList.toggle("on",S.fcShow);clearTimeout(S.fcFT);S.fcFT=setTimeout(()=>{fcSheet();const n=$("#fcCard");n&&n.focus({preventScroll:true})},S.fcShow?430:0)}else fcSheet()},
   fcG:el=>{const k=el.dataset.k,p=FC()[k],g=+el.dataset.g,r0=FER()[k];if(!S.fcHist)fcReset0();S.fcHist.push({k,g,prev:p?JSON.parse(JSON.stringify(p)):null,prevR:r0?JSON.parse(JSON.stringify(r0)):null});
@@ -1490,6 +1531,10 @@ window.__androidMsg=m=>toast(m);
 ACT.androidImport=()=>{AB&&AB.pickFile()};
 window.__androidBack=()=>{if($("#layer").innerHTML){closeSheet();return}if(S.sub){S.sub=null;render();return}if(S.maisSub){S.maisSub=null;render();return}if(S.view!=="hoje"){S.view="hoje";render();window.scrollTo(0,0);return}AB&&AB.exit()};
 const CHG={
+  fiFs:el=>{(S.fiF=S.fiF||{}).s=el.value;render()},
+  fiFq:el=>{const f=S.fiF=S.fiF||{};if(f.q===el.value)return;f.q=el.value;setTimeout(render,0)},
+  fiS:el=>{fiKeep();S.fiEd.tp="";render()},
+  fiFile:el=>{S.fileTarget="ficha";const L=[...(el.files||[])];(async()=>{for(const f of L){const r=await readInputFile(f);if(r&&!f.type)r.mime=/\.docx$/i.test(f.name)?"application/vnd.openxmlformats-officedocument.wordprocessingml.document":/\.doc$/i.test(f.name)?"application/msword":/\.txt$/i.test(f.name)?"text/plain":/\.pdf$/i.test(f.name)?"application/pdf":r.mime;await fiAttach(r)}})()},
   tmD:el=>{const t=TM();t.dsave=el.value;save("timer")},
   qnSet:el=>qnApply(el.dataset.f,el.value),
   qdDif:el=>{const c=CFG();c.qDif=el.value;save("config");const T=today(),DD=DAYS(),dy=DD[T]=Object.assign({},DD[T]),qp=dy.qp||{},done=new Set(QA().filter(r=>r[1]===T).map(r=>r[0]));const fresh=qDaySets(),m=new Map(qzAll().map(q=>[q.k,q]));dy.qs=Object.assign({},dy.qs);dy.qsm=Object.assign({},dy.qsm);fresh.forEach(st=>{const old=(dy.qs[st.tag]||[]),keep=old.filter(k=>done.has(k)||qp[k]!==undefined),ks=new Set(keep),N=Math.max(old.length,st.qs.length);dy.qs[st.tag]=keep.concat(st.qs.map(q=>q.k).filter(k=>!ks.has(k))).slice(0,Math.max(N,keep.length));dy.qsm[st.tag]=Date.now()});save("days");if(S.qz&&S.qz.page){const st=qDayGet().find(x=>x.tag===S.qz.tag);if(st){const z=S.qz;z.qs=st.qs;z.picks=st.qs.map(q=>qp[q.k]);z.i=Math.min(z.i,z.qs.length-1);const p=z.picks[z.i];z.pick=p===undefined?null:p;qzSheet();return}}render()},
@@ -1544,7 +1589,7 @@ function render(){
   if(!D)return;
   if(S.dbState==="login"){$("#main").innerHTML=vLogin();return}
   computePlan();renderTabs();try{const T=today(),n=(fcQueue(null)||[]).filter(c=>fcWaitMs(FC()[c.k])<=0).length+errDueQ().length+errDueF().length+REC("erros").filter(e=>!e.done&&e.re&&e.re<=T).length,el=$("#dueTxt");if(el)el.textContent=n?String(n):""}catch(e){}
-  const f={hoje:vHoje,plano:vPlano,materias:vMaterias,cadernos:vCadernos,cards:vCards,revisoes:vRevisoes,qdia:vQdia,pg:vPg,registro:vRegistro,mais:vMais}[S.view]||vHoje;
+  const f={hoje:vHoje,plano:vPlano,materias:vMaterias,cadernos:vCadernos,cards:vCards,revisoes:vRevisoes,qdia:vQdia,pg:vPg,fichas:vFichas,registro:vRegistro,mais:vMais}[S.view]||vHoje;
   const y=window.scrollY,ae=document.activeElement,fid=ae&&$("#main").contains(ae)&&ae.id;$("#main").innerHTML=f();window.scrollTo(0,y);if(fid){const n=document.getElementById(fid);n&&n.focus({preventScroll:true})}tickTimer();
 }
 let softT;

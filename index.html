@@ -53,6 +53,7 @@ h2{font-size:1.55rem} h3{font-size:1.2rem}
 @media (max-width:520px){.top{gap:6px}.iconbtn{padding:0 9px}#btnPP,#btnClk{padding:0;width:36px;justify-content:center}.brand{min-width:0;flex-shrink:1;overflow:hidden}}
 @media (max-width:430px){.brand small{display:none}.top .iconbtn{height:34px;min-width:34px;padding:0 7px}#btnPP,#btnClk{width:34px;padding:0}#btnTimer{gap:3px}#btnTimer svg{display:none}#btnTimer:not(.run) svg,#btnTimer:empty svg{display:block}}
 /* shell */
+#btnNav{display:none}@media (min-width:900px){#btnNav{display:inline-flex}html.navOff nav.tabs{display:none}}
 .shell{display:flex;min-height:calc(100% - 56px)}
 main{flex:1;min-width:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 96px;max-width:980px;margin:0 auto;width:100%}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
@@ -168,13 +169,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
 
 <header class="top">
+  <button class="iconbtn" id="btnNav" data-act="navTog" aria-label="Esconder ou mostrar o menu lateral" title="Esconder/mostrar o menu" style="padding:0;width:36px;justify-content:center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <div class="brand">AZIMUTE<small>CSPM 2027 · Capitão BM</small></div>
   <div class="sp"></div>
   <button class="iconbtn" id="btnDue" data-act="dueOpen" aria-label="Revisões pendentes" title="Flashcards e erros para revisar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/></svg><span id="dueTxt" class="num"></span></button>
   <button class="iconbtn" id="btnTutor" data-act="tutor" aria-label="Tutor" title="Tutor (Gemini)">🤖</button>
   <button class="iconbtn" id="btnSearch" aria-label="Pesquisar" data-act="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
   <button class="iconbtn" id="btnTimer" data-act="timer" aria-label="Cronômetro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg><span id="timerTxt"></span></button>
-  <button class="iconbtn" id="btnPP" data-act="tmQuick" aria-label="Pausar ou continuar o cronômetro" title="Pausar/continuar" style="padding-inline:6px;display:none"></button>
+  <button class="iconbtn" id="btnPP" data-act="tmQuick" aria-label="Pausar ou continuar o cronômetro" title="Pausar/continuar" style="padding-inline:6px"></button>
   <button class="iconbtn" id="btnClk" data-act="clkEye" aria-label="Ocultar ou mostrar o relógio" title="Ocultar/mostrar o relógio" style="padding-inline:6px"></button>
 </header>
 <div class="shell">
@@ -725,7 +727,7 @@ function pomoCheck(){const t=TM();if(!t.pomo||!t.run)return;const ph=pomoPhase(t
 function tickTimer(){
   pomoCheck();const pi=$("#pomoInfo");if(pi)pi.textContent=pomoInfo();
   const t=TM(),el=$("#timerTxt"),b=$("#btnTimer");if(!el)return;
-  const ms=tElapsed(),hid=!!lsGet(LSK+"-hideClk");el.textContent=ms>0&&!hid?fmtClock(ms):"";const pp=$("#btnPP");if(pp){pp.style.display=ms>0?"":"none";const r=String(!!t.run);if(pp.dataset.r!==r){pp.dataset.r=r;pp.innerHTML=t.run?'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>':'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';pp.setAttribute("aria-label",t.run?"Pausar o cronômetro":"Continuar o cronômetro")}}const ce=$("#btnClk");if(ce){ce.style.display=ms>0?"":"none";const ic=hid?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';if(ce.dataset.h!==String(hid)){ce.innerHTML=ic;ce.dataset.h=String(hid);ce.setAttribute("aria-pressed",String(hid))}}b.classList.toggle("run",!!t.run);
+  const ms=tElapsed(),hid=!!lsGet(LSK+"-hideClk");el.textContent=ms>0&&!hid?fmtClock(ms):"";const pp=$("#btnPP");if(pp){pp.style.display="";const r=String(!!t.run);if(pp.dataset.r!==r){pp.dataset.r=r;pp.innerHTML=t.run?'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>':'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';pp.setAttribute("aria-label",t.run?"Pausar o cronômetro":"Continuar o cronômetro")}}const ce=$("#btnClk");if(ce){ce.style.display=ms>0?"":"none";const ic=hid?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';if(ce.dataset.h!==String(hid)){ce.innerHTML=ic;ce.dataset.h=String(hid);ce.setAttribute("aria-pressed",String(hid))}}b.classList.toggle("run",!!t.run);
   const big=$("#bigClock");if(big)big.textContent=fmtClock(ms);
 }
 setInterval(tickTimer,1000);
@@ -1438,7 +1440,8 @@ const ACT={
   tmStart:()=>{const t=TM();t.m=$("#tmM").value;t.b=$("#tmB").value;t.txt=$("#tmTxt").value;delete t.brk;t.run=true;t.start=Date.now();t.day=t.day||today();t.ini=t.ini||new Date().toTimeString().slice(0,5);save("timer");wakeOn();AB&&AB.keepScreenOn(true);timerSheet();tickTimer()},
   tpDel:el=>{const k=el.dataset.kind;tpSet(k,tpList(k).filter(x=>x!==el.dataset.id));tpRedraw(k)},
   tmPomo:el=>{const t=TM();t.pomo=el.checked;delete t.brk;t.ph=pomoPhase(tElapsed()).i;save("timer");timerSheet()},
-  tmQuick:()=>{const t=TM();if(t.run){t.acc=tElapsed();t.run=false;save("timer");AB&&AB.keepScreenOn(false);toast("Cronômetro pausado.")}else{if(!tElapsed())return;delete t.brk;t.run=true;t.start=Date.now();save("timer");wakeOn();AB&&AB.keepScreenOn(true);toast("Cronômetro continuando.")}if($("#bigClock"))timerSheet();tickTimer()},
+  navTog:()=>{const off=!document.documentElement.classList.contains("navOff");document.documentElement.classList.toggle("navOff",off);lsSet(LSK+"-navOff",off?1:0)},
+  tmQuick:()=>{const t=TM();if(t.run){t.acc=tElapsed();t.run=false;save("timer");AB&&AB.keepScreenOn(false);toast("Cronômetro pausado.")}else{delete t.brk;t.run=true;t.start=Date.now();t.day=t.day||today();t.ini=t.ini||new Date().toTimeString().slice(0,5);save("timer");wakeOn();AB&&AB.keepScreenOn(true);toast(tElapsed()>1500?"Cronômetro continuando.":"Cronômetro iniciado. Escolha a matéria ao salvar.")}if($("#bigClock"))timerSheet();tickTimer()},
   tmPause:()=>{const t=TM();t.acc=tElapsed();t.run=false;save("timer");AB&&AB.keepScreenOn(false);timerSheet();tickTimer()},
   tmStop:()=>{const t=TM(),ms=tStudy(),min=Math.max(1,Math.round(ms/60000)),tps=tpList("tm");const date=t.day||today();
     addLog({id:uid(),date,esc:escOf(date),ini:t.ini||"",fim:new Date().toTimeString().slice(0,5),min,m:$("#tmM").value,tp:tps[0]||"",tps:tps.slice(),qt:+$("#tmQ").value||0,qok:+$("#tmOk").value||0,pg:+$("#tmPg").value||0,kind:$("#tmB").value,txt:$("#tmTxt").value.trim(),obs:"cronômetro"});
@@ -1516,6 +1519,7 @@ document.addEventListener("input",ev=>{const el=ev.target.closest("[data-inp]");
 
 /* ================= render ================= */
 function render(){
+  document.documentElement.classList.toggle("navOff",!!lsGet(LSK+"-navOff"));
   if(!D)return;
   if(S.dbState==="login"){$("#main").innerHTML=vLogin();return}
   computePlan();renderTabs();try{const T=today(),n=(fcQueue(null)||[]).filter(c=>(FC()[c.k]||{}).last!==T).length+errDueQ().length+errDueF().length+REC("erros").filter(e=>!e.done&&e.re&&e.re<=T).length,el=$("#dueTxt");if(el)el.textContent=n?String(n):""}catch(e){}

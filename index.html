@@ -529,7 +529,10 @@ function vHoje(){
     // DOUTRINA
     h+='<div class="block dout">'+blockHead("dout","1º Doutrina",d0.b.dout,subs[0])+'<div class="body"><div class="list">';
     const dU=tUnits.filter(u=>{const q=P(u.id);return !(q.bd&&q.bd<T&&!(q.first===T))}),dSeen=tUnits.length-dU.length;
-    h+=dU.length?dU.map(u=>item(u,"dout")).join(""):'<p class="small muted">'+(dSeen?'A aula dos tópicos de hoje você já leu em outro dia: hoje fica só a lei seca deles.':'Sem tópico novo hoje.')+'</p>';
+    const dG=[],dGi={};dU.forEach(u=>{const k=CAD(u.id).aula||("_"+u.id);if(!(k in dGi)){dGi[k]=dG.length;dG.push([])}dG[dGi[k]].push(u)});
+    const gItem=g=>{if(g.length===1)return item(g[0],"dout");const ids=g.map(u=>u.id),u0=g[0],t0=TOP[u0.id],done=g.every(u=>blkDone(u.id,"dout")),I=esc(ids.join(","));
+      return '<div class="item'+(done?" done":"")+'"><input type="checkbox" class="ck" data-act="blkG" data-ids="'+I+'" '+(done?"checked":"")+' aria-label="Marcar a aula como concluída"><div class="grow"><div class="sj" style="color:var(--dout)">'+esc(subName(t0.s))+(u0.sess?' · S'+u0.sess:'')+' · 1 aula, '+g.length+' tópicos</div><ul class="t" style="margin:2px 0 4px;padding-left:18px">'+g.map(u=>'<li>'+esc(TOP[u.id].n+" "+TOP[u.id].t)+'</li>').join("")+'</ul><div class="row" style="gap:8px;margin-top:2px">'+matHtml(u0.id)+(done?'':' <button class="btn sm" data-act="okViG" data-ids="'+I+'">ok, já vi</button>')+' <button class="btn sm ghost" data-act="fey" data-id="'+esc(u0.id)+'" title="Explique com suas palavras">✍ Feynman</button></div></div></div>'};
+    h+=dU.length?dG.map(gItem).join(""):'<p class="small muted">'+(dSeen?'A aula dos tópicos de hoje você já leu em outro dia: hoje fica só a lei seca deles.':'Sem tópico novo hoje.')+'</p>';
     h+='</div><p class="small muted" style="margin:6px 0 0">Comece por aqui. Leitura dinâmica: regra geral, requisitos, exceções e o que a banca cobra. Não resuma: grife e faça notas curtas para a revisão. Não deu tudo? Marque ½ e o resto volta amanhã com metade do tempo.</p></div></div>';
     // LEI SECA
     h+='<div class="block lei">'+blockHead("lei","2º Lei seca",d0.b.lei,subs[0])+'<div class="body"><div class="list">';
@@ -1615,7 +1618,9 @@ const ACT={
   closeSheet:(el,ev)=>{if(ev.target===el||el.tagName==="BUTTON"){if(!$("#layer").innerHTML&&S.view==="pg")ACT.pgBack();else closeSheet()}},
   study:el=>{studyToggle(el.dataset.id,el.checked);toast(el.checked?"Marcado como estudado hoje. R1 em "+CFG().iv[0]+" dias.":"Desmarcado.");render()},
   sessDone:el=>{const n=+el.dataset.n,ps=PROG().s;if(ps[n]&&ps[n].done)ps[n]={_m:Date.now()};else ps[n]={done:today(),_m:Date.now()};save("prog");render()},
+  okViG:el=>{const ids=el.dataset.ids.split(",");ids.forEach(id=>blkToggle(id,"dout",true));toast("Aula vista ("+ids.length+" tópicos). Falta a lei seca dos que ainda não têm.");render()},
   okVi:el=>{blkToggle(el.dataset.id,"dout",true);toast(P(el.dataset.id).first?"Aula vista. Tópico concluído: R1 em "+CFG().iv[0]+" dias.":"Aula vista. Falta a lei seca deste tópico.");render()},
+  blkG:el=>{const ids=el.dataset.ids.split(","),on=el.checked;ids.forEach(id=>blkToggle(id,"dout",on));toast(on?"Aula concluída ("+ids.length+" tópicos).":"Desmarcado.");render()},
   blk:el=>{const id=el.dataset.id,b=el.dataset.b;blkToggle(id,b,el.checked);const nm=b==="lei"?"Lei seca":"Doutrina",o=b==="lei"?"a doutrina":"a lei seca";toast(el.checked?(P(id).first?nm+" concluída. Tópico completo: R1 em "+CFG().iv[0]+" dias.":nm+" concluída. Falta "+o+" deste tópico."):nm+" desmarcada.");render()},
   half:el=>{const id=el.dataset.id;setP(id,{part:P(id).part?undefined:today()});toast(P(id).part?"Parte 1 registrada. O resto volta no próximo dia, com metade do tempo.":"Parte desmarcada.");render()},
   wkStep:el=>{const W=PROG().w=PROG().w||{},T=today(),st=W[T]=W[T]||[];st[+el.dataset.i]=el.checked?1:0;save("prog");render()},

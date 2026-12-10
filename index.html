@@ -401,15 +401,26 @@ function split(h,dueN,date){
   return{tot,rev,q,lei,dout:rest-lei,novo:rest};
 }
 let PLAN=null;
+const CODE_TEN=["penal","pp","adm","const","port","legext"],CODE_FIVE=["legapl","civil","pm","ppm"],CODE_L="ABCDEF";
+function cadGroups(){const c=CFG(),G={},Q={},cnt={};
+  for(const s of D.sessions){const tps=(BYSESS[s.n]||[]).filter(t=>t.c&&!t.dup);cnt[s.n]=tps.length}
+  const L=D.topics.filter(t=>t.c&&!t.dup&&!P(t.id).first&&!P(t.id).bd).map((t,i)=>({t,i,x:t.x||99999})).sort((a,b)=>a.x-b.x||a.i-b.i);
+  for(const {t} of L){const a=CAD(t.id).aula,k=a||("s"+(t.x||t.id));const per=t.x&&cnt[t.x]?c.minSess/cnt[t.x]:c.minSess/4,pm=P(t.id).part?per/2:per;
+    let g=G[t.s+"|"+k];if(!g){g=G[t.s+"|"+k]={s:t.s,k,has:!!a,sess:t.x||null,ids:[],min:0};(Q[t.s]=Q[t.s]||[]).push(g)}g.ids.push(t.id);g.min+=pm}
+  return Q}
 function computePlan(){
   try{cadSync()}catch(e){}
-  const T=today(),c=CFG(),queue=buildQueue();
-  // fila de revisões: a pendente de cada tópico; o que não for feito num dia rola para o dia seguinte
+  const T=today(),c=CFG(),Q=cadGroups(),hd={};for(const k in Q)hd[k]=0;
+  const sQ=[];for(const s of D.sessions){const tps=(BYSESS[s.n]||[]).filter(t=>t.c&&!t.dup);if(!tps.length&&!(PROG().s[s.n]&&PROG().s[s.n].done))sQ.push({kind:"s",sess:s.n,s:s.m,min:c.minSess,f:sessType(s)})}
+  const last={};for(const t of D.topics){if(!t.c||t.dup)continue;const p=P(t.id),d=p.bd||p.first;if(d&&d<=T&&(!last[t.s]||d>last[t.s]))last[t.s]=d}
+  const head=s=>Q[s]&&Q[s][hd[s]];
+  const pick=(list,excl)=>{let best=null;for(const s of list){if(excl.includes(s))continue;const g=head(s);if(!g)continue;const sc=[g.has?0:1,last[s]||"",list.indexOf(s)];if(!best||sc[0]<best[0]||(sc[0]===best[0]&&(sc[1]<best[1]||(sc[1]===best[1]&&sc[2]<best[2]))))best=sc.concat([s])}return best?best[3]:null};
   const pool=[];const gaps=c.iv.map((v,i)=>v-(i?c.iv[i-1]:0));
   for(const t of D.topics){if(!t.c||t.dup||!P(t.id).first)continue;const r=pendingRev(t.id);if(r)pool.push({date:r.date,k:r.k})}
-  const doneToday=D.topics.filter(t=>t.c&&!t.dup&&P(t.id).first===T);
+  const doneToday=D.topics.filter(t=>t.c&&!t.dup&&(P(t.id).first===T||P(t.id).bd===T));
   const revDoneToday=D.topics.filter(t=>t.c&&!t.dup&&P(t.id).rev&&Object.values(P(t.id).rev).includes(T)).length;
-  const days=[];let qi=0,last=null;const limit=Math.max(60,diff(T,c.prova)+120);
+  const days=[];let last2=null,si=0,left=0;const limit=Math.max(60,diff(T,c.prova)+120);
+  const minSessOf=s=>{const g=head(s);return g&&g.sess?g.sess:1e9};
   for(let i=0;i<limit;i++){
     const date=addD(T,i),h=hoursOf(date),esc=escOf(date);
     let dueN=0,late=0;
@@ -417,22 +428,28 @@ function computePlan(){
     else{for(const r of pool)if(r.date<=date)dueN++}
     if(i===0)dueN+=revDoneToday;
     const b=split(h,dueN,date);
-    const day={date,esc,h,b,dueN,late,units:[],done:[],off:!!(DAYS()[date]&&DAYS()[date].off)};
-    if(h>0){
-      let used=0;
-      if(i===0){doneToday.forEach(t=>{pool.push({date:addD(date,c.iv[0]),k:1});const per=c.minSess/Math.max(1,(BYSESS[t.x]||[]).filter(x=>x.c&&!x.dup).length||4);day.done.push({kind:"t",id:t.id,s:t.s,sess:t.x||null,min:per});used+=per})}
-      let sp=0;
-      while(qi<queue.length){const u=queue[qi];
-        if(u.kind==="s"){if(sp)break;sp=1;day.units.push(u);qi++;continue} // sessões especiais vão para o bloco de questões/revisão, uma por dia
-        const la=day.units.length?CAD(day.units[day.units.length-1].id||"").aula:null,same=u.kind==="t"&&la&&CAD(u.id).aula===la&&!P(u.id).bd;if(used>0&&used+u.min>b.novo*1.1&&!same)break;day.units.push(u);used+=u.min;qi++;
-        pool.push({date:addD(date,c.iv[0]),k:1});}
-      if(i===0){let adv=(DAYS()[date]&&DAYS()[date].adv)||0;while(adv>0&&qi<queue.length){const sn=queue[qi].sess;do{day.units.push(queue[qi]);pool.push({date:addD(date,c.iv[0]),k:1});qi++}while(sn&&qi<queue.length&&queue[qi].sess===sn);adv--}}
-      if(day.units.length)last=date;
+    const day={date,esc,h,b,dueN,late,units:[],done:[],subs:[],off:!!(DAYS()[date]&&DAYS()[date].off)};
+    if(h>0&&!day.off){
+      let used=0;const subs=[];
+      const addG=g=>{g.ids.forEach(id=>{const t=TOP[id];day.units.push({kind:"t",id,s:g.s,sess:t.x||null,min:g.min/g.ids.length});pool.push({date:addD(date,c.iv[0]),k:1})});used+=g.min;hd[g.s]++;last[g.s]=date;if(!subs.includes(g.s))subs.push(g.s)};
+      if(i===0){doneToday.forEach(t=>{pool.push({date:addD(date,c.iv[0]),k:1});const per=c.minSess/Math.max(1,(BYSESS[t.x]||[]).filter(x=>x.c&&!x.dup).length||4);day.done.push({kind:"t",id:t.id,s:t.s,sess:t.x||null,min:per});used+=per;if(!subs.includes(t.s))subs.push(t.s)})}
+      const all=CODE_TEN.concat(CODE_FIVE);
+      if(!subs.some(s=>CODE_TEN.includes(s))){const s=pick(CODE_TEN,subs)||pick(all,subs);if(s)addG(head(s))}
+      if(!subs.some(s=>CODE_FIVE.includes(s))&&subs.length<2){const s=pick(CODE_FIVE,subs)||pick(all,subs);if(s)addG(head(s))}
+      while(subs.length<2){const s=pick(all,subs);if(!s)break;addG(head(s))}
+      // tempo sobrando: continua a matéria principal (mesma ordem do edital)
+      let guard=0;while(used<b.novo*0.75&&guard++<4){const s0=subs.find(s=>CODE_TEN.includes(s))||subs[0];const g=s0&&head(s0);if(!g||!g.has||used+g.min>b.novo*1.1)break;addG(g)}
+      if(i===0){let adv=(DAYS()[date]&&DAYS()[date].adv)||0;while(adv-->0){const s=pick(all,[])||null;if(!s)break;addG(head(s))}}
+      // sessão especial (discursiva/bateria): uma por dia, quando a matéria já chegou nela
+      for(let j=si;j<sQ.length;j++){const u=sQ[j];if(u.used)continue;if(minSessOf(u.s)>u.sess||!Q[u.s]){day.units.push(u);u.used=1;break}}
+      day.subs=subs;const ten=subs.find(s=>CODE_TEN.includes(s));day.grp=ten?CODE_L[CODE_TEN.indexOf(ten)]:"";
+      if(day.units.length)last2=date;
     }
     days.push(day);
-    if(qi>=queue.length&&i>45)break;
+    const rest=Object.keys(Q).some(s=>head(s));if(!rest&&i>45)break;
   }
-  PLAN={days,end:last,left:queue.length-qi,queueLen:queue.length};
+  for(const s in Q)left+=Q[s].length-hd[s];
+  PLAN={days,end:last2,left,queueLen:Object.values(Q).reduce((a,x)=>a+x.length,0)+sQ.filter(u=>!u.used).length};
   return PLAN;
 }
 
@@ -521,11 +538,11 @@ function vHoje(){
       return '<div class="item'+(done?" done":"")+'"><input type="checkbox" class="ck" data-act="blk" data-b="'+blk+'" data-id="'+esc(u.id)+'" '+(done?"checked":"")+' aria-label="Marcar '+(blk==="lei"?"a lei seca":"a doutrina")+' como concluída"><div class="grow"><div class="sj" style="color:var(--'+blk+')">'+esc(subName(t.s))+(u.sess?' · S'+u.sess:'')+'</div><div class="t">'+esc(t.n+" "+t.t)+'</div><div class="row" style="gap:8px;margin-top:2px">'+links+(blk==="dout"&&!done?'<button class="btn sm ghost" data-act="half" data-id="'+esc(u.id)+'" title="Parte 1 feita">'+(P(u.id).part?'½ feito ✓':'½')+'</button>':'')+'</div></div></div>'};
     const blockHead=(cls,tag,min,sub)=>'<header><span class="tag">'+tag+'</span><span class="min num">'+hm(min)+'</span><button class="btn sm" data-act="startTimer" data-b="'+cls+'" data-s="'+esc(sub||"")+'" aria-label="Iniciar cronômetro">▶</button></header>';
     const revs=dl.filter(x=>x.late>=0);
-    h+='<p class="small muted" style="margin:0">Ordem do dia (método Delta): 1º doutrina para entender, 2º lei seca para reconhecer o texto da lei, 3º questões para testar se você lembra, 4º revisões. Constância vale mais que perfeição.</p>';
+    h+='<p class="small muted" style="margin:0">Ordem do dia: 1º doutrina de 2 matérias (entender), 2º lei seca ativa (artigos que mais caem), 3º questões do que você estudou ontem (resgate), 4º revisões espaçadas e flashcards. Constância vale mais que perfeição.</p>';
     if(isWeekly(T)){const wk=addD(T,-6),seen=D.topics.filter(t=>t.c&&!t.dup&&P(t.id).first&&P(t.id).first>=wk&&P(t.id).first<=T),W=PROG().w=PROG().w||{},st=W[T]=W[T]||[];
       const steps=["Sem abrir o material: escreva ou fale tudo o que lembra dos temas da semana","Releia seus grifos e notas e compare com o que lembrou","Releia as assertivas corretas das questões da semana","Releia os artigos mais cobrados (os do início de cada tópico e os que caíram nas questões)","Súmulas e jurisprudência dos temas da semana","Flashcards dos temas da semana"];
       h+='<section class="card stack" style="border-left:4px solid var(--rev)"><div class="row between"><h3 style="margin:0">Revisão semanal</h3><span class="chip">'+seen.length+' tópicos da semana</span></div><p class="small muted" style="margin:0">Hoje é o dia de consolidar a semana. O bloco de revisão ficou maior (pelo menos 40% do dia).</p><div class="list">'+steps.map((x,i)=>'<div class="item'+(st[i]?' done':'')+'"><input type="checkbox" class="ck" data-act="wkStep" data-i="'+i+'" '+(st[i]?'checked':'')+' aria-label="Feito"><div class="grow small t">'+(i+1)+'. '+esc(x)+'</div><button class="btn sm" data-act="wkGo" data-i="'+i+'">'+["✍ Abrir","📒 Abrir","✅ Abrir","⚖ Abrir","📚 Abrir","🃏 Abrir"][i]+'</button></div>').join("")+'</div>'+(seen.length?'<details><summary class="small">Temas da semana</summary><div class="small">'+seen.map(t=>esc(subName(t.s)+" · "+t.n+" "+t.t)).join("<br>")+'</div></details>':'')+'</section>'}
-    h+='<section class="blocks">';
+    h+=(d0.subs&&d0.subs.length?'<div class="item" style="border-left:4px solid var(--dout)"><div class="grow"><b>'+(d0.grp?'Grupo '+d0.grp+' · ':'')+'Doutrina de hoje: '+esc(d0.subs.map(subName).join(" + "))+'</b><div class="small muted">Duas matérias por dia, intercalando uma de peso 10 com uma de peso 5 (ciclo CODE A→F, que não fura: se um dia ficar sem estudo, continua de onde parou). Questões de amanhã serão destas matérias.</div></div></div>':'');h+='<section class="blocks">';
     // DOUTRINA
     h+='<div class="block dout">'+blockHead("dout","1º Doutrina",d0.b.dout,subs[0])+'<div class="body"><div class="list">';
     const dU=tUnits.filter(u=>{const q=P(u.id);return !(q.bd&&q.bd<T&&!(q.first===T))}),dSeen=tUnits.length-dU.length;
@@ -537,18 +554,18 @@ function vHoje(){
     // LEI SECA
     h+='<div class="block lei">'+blockHead("lei","2º Lei seca",d0.b.lei,subs[0])+'<div class="body"><div class="list">';
     h+=lsCard();
-    h+=tUnits.length?tUnits.map(u=>item(u,"lei")).join(""):'';
-    if(!tUnits.length)h+='<p class="muted small">'+(sUnits.length?'Hoje não há tópico novo: o dia é da sessão especial no bloco de questões.':'Edital concluído na 1ª passada. Use o tempo em revisões e questões.')+'</p>';
-    h+='</div><p class="small muted" style="margin:6px 0 0">Leia os artigos do tópico no texto compilado e marque quando terminar. O conteúdo que você não marcar volta automaticamente amanhã.</p></div></div>';
+    h+=vmDayCard();
+    if(tUnits.length)h+='<details class="item"><summary class="small"><b>Artigos dos tópicos da doutrina de hoje</b> (opcional)</summary><div class="small stack" style="gap:4px;margin-top:4px">'+tUnits.map(u=>{const t=TOP[u.id],ta=topicArts(t);return '<div><b>'+esc(subName(t.s)+" "+t.n)+'</b>: '+esc(ta||t.t)+' '+lawLinks(t).map(l=>'<a href="'+esc(l[1])+'" target="_blank" rel="noopener">'+esc(l[0])+'</a>').join(" · ")+'</div>'}).join("")+'</div></details>';
+    h+='</div><p class="small muted" style="margin:6px 0 0">A lei seca não precisa ser da matéria da doutrina: a leitura completa avança um pouco por dia e a lei seca ativa treina os artigos que mais caem.</p></div></div>';
     // QUESTÕES
     const revSubs=[...new Set(revs.map(x=>x.t.s))].map(subName);
     h+='<div class="block q">'+blockHead("q","3º Questões",d0.b.q,subs[0])+'<div class="body"><div class="list">';
-    const qn=qNum(),mq=c.minQ||3,qN=qn.s*subs.length,qR=revs.length?qn.r:0,qTot=qN+qR;
-    h+='<div class="item"><div class="grow small muted">Regra da meta: '+qn.s+' questões por matéria estudada hoje + '+qn.r+' sobre os assuntos das revisões de '+CFG().iv.join(", ")+' dias. Tempo estimado: '+hm(qTot*mq)+' (cerca de '+mq+' min cada, com correção).</div></div>'+(()=>{const H=qPlacar(T),G=qPlacar();return '<div class="item"><div class="grow small"><b>Placar:</b> hoje '+H.tot+' respondidas'+(H.tot?' · '+H.ok+' certas · '+(H.tot-H.ok)+' erradas · <b>'+pct(H.ok,H.tot)+'%</b>':'')+'<br><span class="muted">Geral: '+G.tot+' questões · '+(G.tot?pct(G.ok,G.tot)+'% de acerto':'—')+'</span></div><button class="btn sm ghost" data-act="tab" data-v="cards">Ver por matéria</button></div>'})()+qnCtl();
+    const qn=qNum(),mq=c.minQ||3,YD=ydStudy(),qN=qn.s*YD.subs.length,qR=revs.length?qn.r:0,qTot=qN+qR;
+    h+='<div class="item"><div class="grow small muted">Regra da meta: '+qn.s+' questões por matéria estudada no dia anterior (resgate da memória) + '+qn.r+' sobre os assuntos das revisões de '+CFG().iv.join(", ")+' dias. Tempo estimado: '+hm(qTot*mq)+' (cerca de '+mq+' min cada, com correção).</div></div>'+(()=>{const H=qPlacar(T),G=qPlacar();return '<div class="item"><div class="grow small"><b>Placar:</b> hoje '+H.tot+' respondidas'+(H.tot?' · '+H.ok+' certas · '+(H.tot-H.ok)+' erradas · <b>'+pct(H.ok,H.tot)+'%</b>':'')+'<br><span class="muted">Geral: '+G.tot+' questões · '+(G.tot?pct(G.ok,G.tot)+'% de acerto':'—')+'</span></div><button class="btn sm ghost" data-act="tab" data-v="cards">Ver por matéria</button></div>'})()+qnCtl();
     {const md=!!(DAYS()[T]&&DAYS()[T].qm);h+='<div class="item'+(md?' done':'')+'"><input type="checkbox" class="ck" data-act="qMeta" '+(md?'checked':'')+' aria-label="Meta de questões concluída"><div class="grow"><b class="t">Meta de hoje: '+qTot+' questões</b><div class="small muted">'+(md?'Concluída hoje ✓':'Marque quando terminar.')+'</div></div></div>'}
     {const sets=qDayGet();qDayFix(sets);if(sets.length){h+='<div class="item" style="border-left:4px solid var(--q)"><div class="grow"><b>Questões do dia, prontas para fazer</b><div class="small muted">Separadas dos seus materiais e do banco do TEC: primeiro as que você errou e estão na data de revisão, depois as que você nunca fez. Ao responder todas, o bloco fica riscado como concluído.</div></div></div>';
       h+=sets.map(st=>{const full=st.qs.length&&st.feitas>=st.qs.length,ok=full||st.mDone;return '<div class="item'+(ok?' done':'')+'"><input type="checkbox" class="ck" data-act="qdDone" data-tag="'+esc(st.tag)+'" '+(ok?'checked':'')+(full?' disabled':'')+' aria-label="Marcar como concluída"><div class="grow"><div class="t">'+esc(st.label)+'</div><div class="small muted">'+st.feitas+' de '+st.qs.length+' respondidas'+(full?' · concluído ✓':st.mDone?' · marcado como concluído ✓':'')+'</div></div><button class="btn sm'+(ok?' ghost':' pri')+'" data-act="qzDay" data-tag="'+esc(st.tag)+'">'+(ok?'Rever':st.feitas?'▶ Continuar':'▶ Responder')+'</button></div>'}).join("")}}
-    h+='<div class="item"><div class="grow"><b class="num">'+qN+'</b> questões do conteúdo de hoje'+(subs.length?' ('+qn.s+' de cada: '+esc(subs.map(subName).join(", "))+')':'')+', com correção na hora.</div></div>';
+    h+='<div class="item"><div class="grow"><b class="num">'+qN+'</b> questões do que você estudou '+(YD.date?fdy(YD.date):'no dia anterior')+(YD.subs.length?' ('+qn.s+' de cada: '+esc(YD.subs.map(subName).join(", "))+')':'')+', com correção na hora. As matérias de hoje entram nas questões de amanhã.</div></div>';
     if(qR)h+='<div class="item"><div class="grow"><b class="num">'+qR+'</b> questões sobre os assuntos das revisões de hoje: '+esc(revSubs.join(", "))+'</div></div>';
     h+=sUnits.map(u=>{const s=D.sessions.find(x=>x.n===u.sess);return '<div class="item"><input type="checkbox" class="ck" data-act="sessDone" data-n="'+u.sess+'" aria-label="Sessão feita"><div class="grow"><div class="sj" style="color:var(--q)">'+esc(s.f)+' · S'+s.n+' · '+esc(subName(s.m))+'</div><div class="t">'+esc(s.t)+'</div>'+(matHtml("sessao|"+s.n)?'<div class="row" style="gap:8px">'+matHtml("sessao|"+s.n)+'</div>':'')+'</div></div>'}).join("");
     
@@ -935,11 +952,19 @@ function qRank(L,n,salt,W){const T=today(),E=QE(),seen={};for(const r of QA())se
   const pf=CFG().qDif||"",dp=q=>{if(!pf)return "";const r=DIF[qDif(q)][2];return String(pf==="dificil"?2-r:pf==="facil"?r:Math.abs(r-1))},sc=q=>{const nx=qErrNx(E[q.k]);if(nx&&nx<=T)return "0"+nx;if(!seen[q.k])return "1"+dp(q);return "2"+dp(q)+seen[q.k]};
   return pickUnique(L.slice().sort((a,b)=>{const x=sc(a),y=sc(b);return x<y?-1:x>y?1:qHash(a.k+T+salt)-qHash(b.k+T+salt)}),n,q=>q.e,W)}
 function qNum(d){const dy=DAYS()[d||today()]||{},c=CFG();return {s:dy.qnS!=null?dy.qnS:c.qSess,r:dy.qnR!=null?dy.qnR:c.qRev,dia:dy.qnS!=null||dy.qnR!=null}}
-function qDaySets(){const T=today(),c=CFG(),qn=qNum(),d0=PLAN.days[0]||{done:[],units:[]},units=[...d0.done,...d0.units],subs=[...new Set(units.map(u=>u.s))],ns=new Set(units.map(u=>u.sess).filter(Boolean));
+function ydStudy(){const T=today();let d=null;for(const t of D.topics){const f=P(t.id).first;if(f&&f<T&&(!d||f>d))d=f}if(!d)return{date:null,ids:[],subs:[],ns:new Set()};const ts=D.topics.filter(t=>t.c&&!t.dup&&P(t.id).first===d);return{date:d,ids:ts.map(t=>t.id),subs:[...new Set(ts.map(t=>t.s))],ns:new Set(ts.map(t=>t.x).filter(Boolean))}}
+function vmDayList(){const T=today(),D0=DAYS()[T]=DAYS()[T]||{};if(D0.vmd)return D0.vmd;if(!D.vm)return [];
+  const X=vmIdx(),rec=new Set(QA().filter(x=>x[1]>=addD(T,-30)).map(x=>x[0])),st=new Set(D.topics.filter(t=>P(t.id).first).map(t=>t.s)),M=new Map(qzAll().map(q=>[q.k,q])),C=[];
+  for(const id in X.by){const ks=X.by[id].filter(k=>M.has(k));if(ks.length<2||ks.some(k=>rec.has(k)))continue;C.push([id,ks.length,ks.some(k=>st.has(qSub(M.get(k))))?1:0])}
+  C.sort((a,b)=>b[2]-a[2]||b[1]-a[1]);D0.vmd=C.slice(0,10).map(x=>x[0]);save("days");return D0.vmd}
+function vmDayQs(){const seen=new Set(),qs=[],T=today(),D0=DAYS()[T]||{};if(D0.vmq){const M=new Map(qzAll().map(q=>[q.k,q]));return D0.vmq.map(k=>M.get(k)).filter(Boolean)}const done=new Set(QA().map(x=>x[0]));vmDayList().forEach(id=>{const L=vmQs(id).filter(q=>!seen.has(q.k)).sort((x,y)=>(done.has(x.k)?1:0)-(done.has(y.k)?1:0));L.slice(0,4).forEach(q=>{seen.add(q.k);qs.push(q)})});if(DAYS()[T]&&qs.length){DAYS()[T].vmq=qs.map(q=>q.k);save("days")}return qs}
+function vmDayCard(){const L=vmDayList();if(!L.length)return "";const qs=vmDayQs(),T=today(),dk=new Set(QA().filter(x=>x[1]===T).map(x=>x[0])),f=qs.filter(q=>dk.has(q.k)).length,ok=qs.length&&f>=qs.length;
+  return '<div class="item'+(ok?' done':'')+'" style="border-left:4px solid var(--lei)"><div class="grow"><b>📜 Lei seca ativa do dia</b><div class="small muted">Os 10 artigos que mais caem nas provas e que você ainda não treinou (prioridade para as matérias que você já estudou). Toque no artigo para ler e responder ali, ou faça as 4 questões de cada artigo em ▶ Questões.</div><div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">'+L.map(id=>{const i=id.indexOf("|"),d=id.slice(0,i),a=id.slice(i+1);return '<button class="btn sm" data-act="vmArt" data-d="'+esc(d)+'" data-a="'+esc(a)+'">'+esc(lsBy(d).n.split(" (")[0])+' · art. '+esc(a)+'</button>'}).join("")+'</div><div class="small muted" style="margin-top:4px">'+f+' de '+qs.length+' questões feitas hoje'+(ok?' · concluído ✓':'')+'</div></div><button class="btn sm pri" data-act="vmDayGo">▶ Questões</button></div>'}
+function qDaySets(){const T=today(),c=CFG(),qn=qNum(),Y=ydStudy(),subs=Y.subs,ns=Y.ns;
   const all=qzAll(),out=[],W=mkSeen();
-  subs.forEach(sb=>{const mine=all.filter(q=>qSub(q)===sb),hoje=mine.filter(q=>ns.has(q.n)||(q.n===0&&units.some(u=>u.id===q.id)));let L=qRank(hoje,qn.s,sb,W);
+  subs.forEach(sb=>{const mine=all.filter(q=>qSub(q)===sb),hoje=mine.filter(q=>ns.has(q.n)||(q.n===0&&Y.ids.includes(q.id)));let L=qRank(hoje,qn.s,sb,W);
     if(L.length<qn.s){const ks=new Set(L.map(q=>q.k));L=L.concat(qRank(mine.filter(q=>!ks.has(q.k)&&qStudied(q)),qn.s-L.length,sb+"+",W))}
-    out.push({tag:"m:"+sb,label:qn.s+" de "+subName(sb),qs:L})});
+    out.push({tag:"m:"+sb,label:qn.s+" de "+subName(sb)+" (estudada "+fdy(Y.date)+")",qs:L})});
   const revs=dueList().filter(x=>x.late>=0);if(revs.length){const ids=new Set(revs.map(x=>x.t.id)),ss=new Set(revs.map(x=>x.t.x).filter(Boolean)),sbs=new Set(revs.map(x=>x.t.s));
     let L=qRank(all.filter(q=>ids.has(q.id)||ss.has(q.n)),qn.r,"rev",W);
     if(L.length<qn.r){const ks=new Set(L.map(q=>q.k));L=L.concat(qRank(all.filter(q=>!ks.has(q.k)&&sbs.has(qSub(q))&&qStudied(q)),qn.r-L.length,"rev+",W))}
@@ -1433,12 +1458,13 @@ function renderSearch(){
 
 /* ================= ações ================= */
 function cadSibs(id){const a=CAD(id).aula;if(!a)return [];return D.topics.filter(t=>t.c&&!t.dup&&t.id!==id&&CAD(t.id).aula===a)}
-function cadProp(id,d){cadSibs(id).forEach(t=>{const q=P(t.id);if(q.first||q.bd)return;const pt={bd:d};if(q.bl)pt.first=d;setP(t.id,pt)})}
+function cadProp(id,d){cadSibs(id).forEach(t=>{const q=P(t.id);if(q.first)return;setP(t.id,{bd:q.bd||d,first:q.bd||d})})}
 function cadSync(){const T=today(),G={};for(const t of D.topics){if(!t.c||t.dup)continue;const a=CAD(t.id).aula;if(a)(G[a]=G[a]||[]).push(t.id)}
-  for(const a in G){const ids=G[a];if(ids.length<2)continue;let d=null;ids.forEach(id=>{const p=P(id),x=p.bd||p.first;if(x&&x<=T&&(!d||x<d))d=x});if(!d)continue;ids.forEach(id=>{const q=P(id);if(q.first||q.bd)return;const pt={bd:d};if(q.bl)pt.first=d;setP(id,pt)})}}
+  for(const a in G){const ids=G[a];if(ids.length<2)continue;let d=null;ids.forEach(id=>{const p=P(id),x=p.bd||p.first;if(x&&x<=T&&(!d||x<d))d=x});if(!d)continue;ids.forEach(id=>{const q=P(id);if(q.first||q.bd)return;setP(id,{bd:d,first:d})})}
+  for(const t of D.topics){if(!t.c||t.dup)continue;const q=P(t.id);if(q.bd&&!q.first&&q.bd<=T)setP(t.id,{first:q.bd})}}
 function blkDone(id,b){const p=P(id);return !!(p.first||p[b==="lei"?"bl":"bd"])}
 function blkToggle(id,b,on){const k=b==="lei"?"bl":"bd",o=b==="lei"?"bd":"bl",p=P(id);
-  if(on){setP(id,{[k]:today()});const q=P(id);if(q.bd&&q.bl&&!q.first)setP(id,{first:today()});if(k==="bd")cadProp(id,today());return}
+  if(on){setP(id,{[k]:today()});const q=P(id);if((k==="bd"||q.bd&&q.bl)&&!q.first)setP(id,{first:q.bd||today()});if(k==="bd")cadProp(id,today());return}
   const pp={[k]:undefined};if(p.first){if(!p[o])pp[o]=p.first;pp.first=undefined;pp.rev=undefined}setP(id,pp)}
 function studyToggle(id,on){
   if(on){const p=P(id);if(!p.first)setP(id,{first:today()});cadProp(id,today())}else setP(id,{first:undefined,rev:undefined,bd:undefined,bl:undefined});
@@ -1537,6 +1563,7 @@ const ACT={
   lsTopic:el=>{const t=TOP[el.dataset.id];if(!t)return;closeSheet();S.q=t.t+" "+(topicArts(t)||"");S.ansBack="";answerSheet()},
   trMode:el=>{S.trMode=el.dataset.v;render()},
   vmView:el=>{const f=vmF();f.v=el.dataset.v;f.lim=0;render();window.scrollTo(0,0)},
+  vmDayGo:()=>vmStart(vmDayQs(),"Lei seca do dia"),
   vmArt:el=>vmArtOpen(el.dataset.d,el.dataset.a),
   vmStar:el=>{vmStarT(el.dataset.d,el.dataset.a);if(S.view==="pg"&&S.vmCur)pageOpen(vmArtH(S.vmCur[0],S.vmCur[1]));else render()},
   vmGo:el=>{const id=el.dataset.id,[d,a]=id.split("|");vmStart(vmQs(id),lsBy(d).n+" · Art. "+a,el.dataset.r==="1")},

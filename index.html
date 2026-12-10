@@ -383,7 +383,7 @@ function buildQueue(){
     const tps=(BYSESS[s.n]||[]).filter(t=>t.c&&!t.dup);
     if(tps.length){
       const per=c.minSess/tps.length;
-      tps.forEach(t=>{used.add(t.id);if(!P(t.id).first)q.push({kind:"t",id:t.id,s:t.s,sess:s.n,min:P(t.id).part?per/2:per})});
+      tps.forEach(t=>{used.add(t.id);const pp=P(t.id);if(!pp.first)q.push({kind:"t",id:t.id,s:t.s,sess:s.n,min:(pp.part||pp.bd)?per/2:per})});
     }else if(!(ps[s.n]&&ps[s.n].done)){
       q.push({kind:"s",sess:s.n,s:s.m,min:c.minSess,f:sessType(s)});
     }
@@ -402,6 +402,7 @@ function split(h,dueN,date){
 }
 let PLAN=null;
 function computePlan(){
+  try{cadSync()}catch(e){}
   const T=today(),c=CFG(),queue=buildQueue();
   // fila de revisões: a pendente de cada tópico; o que não for feito num dia rola para o dia seguinte
   const pool=[];const gaps=c.iv.map((v,i)=>v-(i?c.iv[i-1]:0));
@@ -423,7 +424,7 @@ function computePlan(){
       let sp=0;
       while(qi<queue.length){const u=queue[qi];
         if(u.kind==="s"){if(sp)break;sp=1;day.units.push(u);qi++;continue} // sessões especiais vão para o bloco de questões/revisão, uma por dia
-        if(used>0&&used+u.min>b.novo*1.1)break;day.units.push(u);used+=u.min;qi++;
+        const la=day.units.length?CAD(day.units[day.units.length-1].id||"").aula:null,same=u.kind==="t"&&la&&CAD(u.id).aula===la&&!P(u.id).bd;if(used>0&&used+u.min>b.novo*1.1&&!same)break;day.units.push(u);used+=u.min;qi++;
         pool.push({date:addD(date,c.iv[0]),k:1});}
       if(i===0){let adv=(DAYS()[date]&&DAYS()[date].adv)||0;while(adv>0&&qi<queue.length){const sn=queue[qi].sess;do{day.units.push(queue[qi]);pool.push({date:addD(date,c.iv[0]),k:1});qi++}while(sn&&qi<queue.length&&queue[qi].sess===sn);adv--}}
       if(day.units.length)last=date;
@@ -527,7 +528,8 @@ function vHoje(){
     h+='<section class="blocks">';
     // DOUTRINA
     h+='<div class="block dout">'+blockHead("dout","1º Doutrina",d0.b.dout,subs[0])+'<div class="body"><div class="list">';
-    h+=tUnits.length?tUnits.map(u=>item(u,"dout")).join(""):'<p class="small muted">Sem tópico novo hoje.</p>';
+    const dU=tUnits.filter(u=>{const q=P(u.id);return !(q.bd&&q.bd<T&&!(q.first===T))}),dSeen=tUnits.length-dU.length;
+    h+=dU.length?dU.map(u=>item(u,"dout")).join(""):'<p class="small muted">'+(dSeen?'A aula dos tópicos de hoje você já leu em outro dia: hoje fica só a lei seca deles.':'Sem tópico novo hoje.')+'</p>';
     h+='</div><p class="small muted" style="margin:6px 0 0">Comece por aqui. Leitura dinâmica: regra geral, requisitos, exceções e o que a banca cobra. Não resuma: grife e faça notas curtas para a revisão. Não deu tudo? Marque ½ e o resto volta amanhã com metade do tempo.</p></div></div>';
     // LEI SECA
     h+='<div class="block lei">'+blockHead("lei","2º Lei seca",d0.b.lei,subs[0])+'<div class="body"><div class="list">';
@@ -1427,12 +1429,16 @@ function renderSearch(){
 }
 
 /* ================= ações ================= */
+function cadSibs(id){const a=CAD(id).aula;if(!a)return [];return D.topics.filter(t=>t.c&&!t.dup&&t.id!==id&&CAD(t.id).aula===a)}
+function cadProp(id,d){cadSibs(id).forEach(t=>{const q=P(t.id);if(q.first||q.bd)return;const pt={bd:d};if(q.bl)pt.first=d;setP(t.id,pt)})}
+function cadSync(){const T=today(),G={};for(const t of D.topics){if(!t.c||t.dup)continue;const a=CAD(t.id).aula;if(a)(G[a]=G[a]||[]).push(t.id)}
+  for(const a in G){const ids=G[a];if(ids.length<2)continue;let d=null;ids.forEach(id=>{const p=P(id),x=p.bd||p.first;if(x&&x<=T&&(!d||x<d))d=x});if(!d)continue;ids.forEach(id=>{const q=P(id);if(q.first||q.bd)return;const pt={bd:d};if(q.bl)pt.first=d;setP(id,pt)})}}
 function blkDone(id,b){const p=P(id);return !!(p.first||p[b==="lei"?"bl":"bd"])}
 function blkToggle(id,b,on){const k=b==="lei"?"bl":"bd",o=b==="lei"?"bd":"bl",p=P(id);
-  if(on){setP(id,{[k]:today()});const q=P(id);if(q.bd&&q.bl&&!q.first)setP(id,{first:today()});return}
+  if(on){setP(id,{[k]:today()});const q=P(id);if(q.bd&&q.bl&&!q.first)setP(id,{first:today()});if(k==="bd")cadProp(id,today());return}
   const pp={[k]:undefined};if(p.first){if(!p[o])pp[o]=p.first;pp.first=undefined;pp.rev=undefined}setP(id,pp)}
 function studyToggle(id,on){
-  if(on){const p=P(id);if(!p.first)setP(id,{first:today()})}else setP(id,{first:undefined,rev:undefined,bd:undefined,bl:undefined});
+  if(on){const p=P(id);if(!p.first)setP(id,{first:today()});cadProp(id,today())}else setP(id,{first:undefined,rev:undefined,bd:undefined,bl:undefined});
 }
 const ACT={
   simGo:()=>simStart(),simAd:()=>simStart(1),simPick:el=>{S.sim.sel=+el.dataset.i;simSheet()},simConf:()=>{const z=S.sim;if(!z||z.sel===undefined)return;z.ans[z.i]=z.sel;z.sel=undefined;if(z.i+1<z.qs.length)z.i++;simSheet()},simNav:el=>{S.sim.sel=undefined;S.sim.i+=+el.dataset.d;simSheet()},simEnd:()=>simFinish(),simBack:()=>simSheet(),

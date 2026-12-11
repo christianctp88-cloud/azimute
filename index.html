@@ -947,6 +947,8 @@ function qErrNx(e){if(!e)return null;if(e.nx)return e.nx;if(e.fim||e.ok)return n
 function errDueQ(){const T=today(),L=QE();return qzAll().filter(q=>{const n=qErrNx(L[q.k]);return n&&n<=T}).sort((a,b)=>qErrNx(L[a.k]).localeCompare(qErrNx(L[b.k])))}
 function errDueF(){const T=today(),r=FER();return fcAll().filter(c=>r[c.k]&&r[c.k].nx&&r[c.k].nx<=T)}
 function errCard(){const q=errDueQ().length,f=errDueF().length;if(!q&&!f)return "";return '<div class="item" style="border-left:4px solid var(--bad);padding-left:8px"><div class="grow"><b>Revisão dos seus erros</b><div class="small muted">O que você errou volta em '+CFG().iv.join(", ")+' dias. Acertou, sobe de nível; errou de novo, recomeça.</div><div class="row" style="gap:6px;margin-top:4px">'+(f?'<button class="btn sm pri" data-act="fcErr">🃏 Flashcards que errei ('+f+')</button>':'')+(q?'<button class="btn sm pri" data-act="qzErrRev">❓ Questões que errei ('+q+')</button>':'')+'</div></div></div>'}
+function revAuto(){try{const T=today(),revs=dueList().filter(x=>x.late>=0);if(!revs.length)return 0;const st=FC(),dq=new Set((fcQueue(null)||[]).map(c=>c.k)),all=fcAll();let n=0;
+  revs.forEach(x=>{const cs=all.filter(c=>c.id===x.t.id);if(!cs.length)return;if(cs.some(c=>dq.has(c.k)))return;if(!cs.some(c=>st[c.k]&&st[c.k].last===T))return;markRev(x.t.id);n++});return n}catch(e){return 0}}
 function topicRevBtns(id){const nf=fcAll().filter(c=>c.id===id).length,nq=qzAll().filter(q=>q.id===id).length;return (nf?'<button class="btn sm ghost" data-act="fcStudy" data-s="" data-tp="'+esc(id)+'">🃏 '+nf+'</button>':'')+(nq?'<button class="btn sm ghost" data-act="qzRevT" data-id="'+esc(id)+'">❓ '+nq+'</button>':'')}
 function qzFor(ns){return qzAll().filter(q=>ns.includes(q.n))}
 // Questões do dia prontas: 20 por matéria + 20 das revisões (sorteio fixo do dia)
@@ -1537,7 +1539,7 @@ const ACT={
   fcHome:()=>{S.fcFlt=null;S.fcTreino=0;S.view="hoje";S.pgH="";render();window.scrollTo(0,0)},
   fcFlip:()=>{const el=$("#fcCard");S.fcShow=!S.fcShow;if(el){el.classList.toggle("on",S.fcShow);clearTimeout(S.fcFT);S.fcFT=setTimeout(()=>{fcSheet();const n=$("#fcCard");n&&n.focus({preventScroll:true})},S.fcShow?430:0)}else fcSheet()},
   fcG:el=>{const k=el.dataset.k,p=FC()[k],g=+el.dataset.g,r0=FER()[k];if(!S.fcHist)fcReset0();S.fcHist.push({k,g,prev:p?JSON.parse(JSON.stringify(p)):null,prevR:r0?JSON.parse(JSON.stringify(r0)):null});
-    {const R=FER();if(g===0)R[k]=errMiss(R[k]);else if(S.fcFlt&&S.fcFlt.err&&R[k])R[k]=errHit(R[k]);}if(S.fcFront===k)S.fcFront=null;S.fcSkip=(S.fcSkip||[]).filter(x=>x!==k);const tr=S.fcTreino;fcGrade(k,+el.dataset.g);S.fcTreino=tr;S.fcShow=false;fcSheet();softRender()},
+    {const R=FER();if(g===0)R[k]=errMiss(R[k]);else if(S.fcFlt&&S.fcFlt.err&&R[k])R[k]=errHit(R[k]);}if(S.fcFront===k)S.fcFront=null;S.fcSkip=(S.fcSkip||[]).filter(x=>x!==k);const tr=S.fcTreino;fcGrade(k,+el.dataset.g);S.fcTreino=tr;S.fcShow=false;if(revAuto())toast("Revisão concluída e riscada no Hoje.");fcSheet();softRender()},
   fcEditOpen:el=>{S.fcEdit=el.dataset.k;fcSheet()},fcCancel:()=>{S.fcEdit=null;fcSheet()},
   fcSave:el=>{const f=$("#fcF").value.trim(),v=$("#fcV").value.trim();if(!f||!v){toast("Preencha frente e verso.");return}const k0=el.dataset.k;if(k0.startsWith("u-")){const u=FCU().find(x=>"u-"+x.id===k0);if(u){u.f=f;u.v=v;u.ts=Date.now()}save("fcu")}else{FCD().e[k0]={f,v};save("fc")}S.fcEdit=null;toast("Cartão salvo.");fcSheet()},
   fcReset:el=>{delete FCD().e[el.dataset.k];save("fc");S.fcEdit=null;fcSheet()},

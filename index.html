@@ -198,6 +198,298 @@ mark.mpen{background:transparent;color:var(--q);font-weight:700}
 <div id="layer"></div>
 
 <script>
+/* =====================================================================
+ * Azimute — Motor de flashcards (FSRS-5 + fluxo do Anki V3)
+ * ---------------------------------------------------------------------
+ * Arquivo único, sem dependências. Roda no navegador (o site usa uma
+ * cópia deste código) e no Node (exemplo-fluxo.js).
+ *
+ *  - SchedulerEngine: scheduleCard() e previewIntervals() — funções puras.
+ *  - QueueManager: fila da sessão por baralho (com subbaralhos), dia
+ *    lógico com virada às 4h e limites diários contados no ReviewLog.
+ *
+ * Notas: 1=Errei (Again), 2=Difícil (Hard), 3=Bom (Good), 4=Fácil (Easy).
+ * Estados: NEW, LEARNING, REVIEW, RELEARNING.
+ * ===================================================================== */
+(function (root) {
+  "use strict";
+
+  /* ---------------- Constantes do FSRS-5 ---------------- */
+  // Pesos padrão do FSRS-5 (os mesmos que o Anki usa antes de otimizar).
+  const FSRS5_W = [0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046,
+    1.54575, 0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621];
+  const DECAY = -0.5;          // expoente da curva do esquecimento
+  const FACTOR = 19 / 81;      // garante R(t=S) = 90%
+  const S_MIN = 0.01;          // estabilidade mínima (dias)
+  const MIN = 60000, HOUR = 3600000, DAY = 86400000;
+  const STATES = { NEW: "NEW", LEARNING: "LEARNING", REVIEW: "REVIEW", RELEARNING: "RELEARNING" };
+  const RATING = { AGAIN: 1, HARD: 2, GOOD: 3, EASY: 4 };
+
+  /** Preset padrão do baralho (DeckPreset). */
+  const DEFAULT_PRESET = Object.freeze({
+    new_cards_per_day: 20,
+    max_reviews_per_day: 200,
+    learning_steps: [1, 10],      // minutos
+    relearning_steps: [10],       // minutos
+    desired_retention: 0.9,
+    maximum_interval: 36500,      // dias
+    rollover_hour: 4,             // o "dia" vira às 04:00
+    learn_ahead_minutes: 20,      // igual ao Anki: sem nada vencido, adianta aprendizado de até 20 min
+    w: FSRS5_W,
+  });
+
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const preset0 = p => Object.assign({}, DEFAULT_PRESET, p || {});
+
+  /* ---------------- Dia lógico ---------------- */
+  /** Número do dia lógico (dias desde 1970 no fuso local), com virada na rollover_hour. */
+  function logicalDay(now, preset) {
+    const p = preset0(preset), d = new Date(now - p.rollover_hour * HOUR);
+    return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY);
+  }
+  /** Dia lógico → "AAAA-MM-DD" (para exibir ou guardar). */
+  function dayToISO(n) { return new Date(n * DAY).toISOString().slice(0, 10); }
+  function isoToDay(s) { const [y, m, d] = s.split("-").map(Number); return Math.floor(Date.UTC(y, m - 1, d) / DAY); }
+
+  /* ---------------- Matemática do FSRS-5 ---------------- */
+  /** Retrievability: chance de lembrar depois de t dias com estabilidade S. */
+  function retrievability(t, s) { return Math.pow(1 + FACTOR * Math.max(0, t) / s, DECAY); }
+  /** Estabilidade inicial pela primeira nota. */
+  function initStability(g, w) { return Math.max(S_MIN, w[g - 1]); }
+  /** Dificuldade inicial (1 a 10). */
+  function initDifficulty(g, w) { return clamp(w[4] - Math.exp(w[5] * (g - 1)) + 1, 1, 10); }
+  /** Nova dificuldade: muda pela nota, com amortecimento linear e reversão à média (FSRS-5). */
+  function nextDifficulty(d, g, w) {
+    const delta = -w[6] * (g - 3);
+    const d1 = d + delta * (10 - d) / 9;
+    return clamp(w[7] * initDifficulty(4, w) + (1 - w[7]) * d1, 1, 10);
+  }
+  /** Estabilidade depois de lembrar (Difícil/Bom/Fácil) numa revisão. */
+  function stabilityAfterRecall(d, s, r, g, w) {
+    const hard = g === 2 ? w[15] : 1, easy = g === 4 ? w[16] : 1;
+    return s * (Math.exp(w[8]) * (11 - d) * Math.pow(s, -w[9]) * (Math.exp(w[10] * (1 - r)) - 1) * hard * easy + 1);
+  }
+  /** Estabilidade depois de esquecer (Errei) numa revisão; nunca maior que a anterior. */
+  function stabilityAfterForget(d, s, r, w) {
+    const sf = w[11] * Math.pow(d, -w[12]) * (Math.pow(s + 1, w[13]) - 1) * Math.exp(w[14] * (1 - r));
+    return Math.max(S_MIN, Math.min(sf, s));
+  }
+  /** Estabilidade em revisão no mesmo dia (passos de aprendizado). */
+  function stabilityShortTerm(s, g, w) {
+    let inc = Math.exp(w[17] * (g - 3 + w[18]));
+    if (g >= 3) inc = Math.max(inc, 1);
+    return Math.max(S_MIN, s * inc);
+  }
+  /** Intervalo (dias) em que a chance de lembrar cai até a retenção desejada. */
+  function intervalFromStability(s, p) {
+    const iv = s / FACTOR * (Math.pow(p.desired_retention, 1 / DECAY) - 1);
+    return clamp(Math.round(iv), 1, p.maximum_interval);
+  }
+
+  /* ---------------- Fuzz (±5% acima de 4 dias) ---------------- */
+  function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  /** Variação determinística por cartão (mesma semente → mesmo resultado no preview e na resposta). */
+  function fuzz(iv, seed, p) {
+    if (iv <= 4) return iv;
+    const delta = Math.max(1, Math.round(iv * 0.05));
+    const x = hash(String(seed)) / 4294967296;
+    return clamp(iv - delta + Math.floor(x * (2 * delta + 1)), 1, p.maximum_interval);
+  }
+
+  /* ---------------- Passos de (re)aprendizado ---------------- */
+  /** Atraso do Difícil num passo: no 1º passo, média entre os dois primeiros (ou 1,5× se só houver um, máx. +1 dia); depois, repete o passo. */
+  function hardDelay(steps, i) {
+    if (i > 0) return steps[i];
+    if (steps.length > 1) return (steps[0] + steps[1]) / 2;
+    return Math.min(steps[0] * 1.5, steps[0] + 1440);
+  }
+
+  /** Cartão novo (estrutura Card). */
+  function newCard(id, noteId, deckId) {
+    return { id, note_id: noteId, deck_id: deckId, state: STATES.NEW, step_index: 0, due: 0, interval: 0,
+      stability: 0, difficulty: 0, reps: 0, lapses: 0, last_review: null };
+  }
+
+  /**
+   * SchedulerEngine.scheduleCard — função pura.
+   * Recebe o cartão, o preset, a nota (1–4) e o momento (ms).
+   * Devolve { card: cartão novo, log: linha do ReviewLog }.
+   */
+  function scheduleCard(card, preset, rating, now) {
+    const p = preset0(preset), w = p.w, g = rating;
+    if (![1, 2, 3, 4].includes(g)) throw new Error("nota inválida: " + g);
+    const c = Object.assign({}, card);
+    const today = logicalDay(now, p);
+    const before = { state: card.state, interval: card.interval || 0 };
+    const seed = c.id + ":" + (c.reps || 0);
+    // dias desde a última resposta (pelo dia lógico)
+    const elapsed = c.last_review ? Math.max(0, today - logicalDay(c.last_review, p)) : 0;
+
+    // 1) memória (S e D) — sempre individual, por cartão
+    if (c.state === STATES.NEW || !c.stability) {
+      c.stability = initStability(g, w);
+      c.difficulty = initDifficulty(g, w);
+    } else if (elapsed === 0) {
+      // mesmo dia (aprendizado ou revisão repetida no dia): fórmula de curto prazo
+      c.difficulty = nextDifficulty(c.difficulty, g, w);
+      c.stability = stabilityShortTerm(c.stability, g, w);
+    } else {
+      const r = retrievability(elapsed, c.stability);
+      const d0 = c.difficulty;
+      c.difficulty = nextDifficulty(d0, g, w);
+      c.stability = g === 1 ? stabilityAfterForget(d0, c.stability, r, w) : stabilityAfterRecall(d0, c.stability, r, g, w);
+    }
+
+    // intervalos dos três botões de acerto numa revisão, calculados do estado anterior,
+    // para manter a ordem Difícil < Bom < Fácil (como no Anki)
+    const reviewIntervals = () => {
+      const iv = {}, r = retrievability(elapsed, card.stability);
+      [2, 3, 4].forEach(x => { iv[x] = intervalFromStability(stabilityAfterRecall(card.difficulty, card.stability, r, x, w), p); });
+      return iv;
+    };
+
+    const toReview = ivDays => {
+      c.state = STATES.REVIEW; c.step_index = 0;
+      c.interval = ivDays;
+      c.due = today + ivDays;           // dia lógico
+    };
+    const toStep = (state, mins, idx) => {
+      c.state = state; c.step_index = idx;
+      c.due = now + Math.round(mins * MIN);   // timestamp em ms
+    };
+
+    // 2) transições de estado
+    if (card.state === STATES.NEW || card.state === STATES.LEARNING) {
+      const steps = p.learning_steps, i = card.state === STATES.NEW ? 0 : Math.min(card.step_index || 0, steps.length - 1);
+      const grad = () => intervalFromStability(c.stability, p);
+      if (!steps.length) toReview(fuzz(grad(), seed, p));
+      else if (g === 1) toStep(STATES.LEARNING, steps[0], 0);
+      else if (g === 2) toStep(STATES.LEARNING, hardDelay(steps, i), i);
+      else if (g === 3) { if (i + 1 < steps.length) toStep(STATES.LEARNING, steps[i + 1], i + 1); else toReview(fuzz(grad(), seed, p)); }
+      else {
+        // Fácil gradua na hora, sempre com intervalo maior que o do Bom
+        const sGood = card.state === STATES.NEW ? initStability(3, w) : c.stability;
+        const good = intervalFromStability(sGood, p);
+        toReview(fuzz(Math.max(grad(), good + 1), seed, p));
+      }
+    } else if (card.state === STATES.RELEARNING) {
+      const steps = p.relearning_steps, i = Math.min(card.step_index || 0, Math.max(0, steps.length - 1));
+      const grad = () => intervalFromStability(c.stability, p);
+      if (!steps.length) toReview(fuzz(grad(), seed, p));
+      else if (g === 1) toStep(STATES.RELEARNING, steps[0], 0);
+      else if (g === 2) toStep(STATES.RELEARNING, hardDelay(steps, i), i);
+      else if (g === 3) { if (i + 1 < steps.length) toStep(STATES.RELEARNING, steps[i + 1], i + 1); else toReview(fuzz(grad(), seed, p)); }
+      else toReview(fuzz(grad() + (steps.length ? 1 : 0), seed, p));
+    } else { // REVIEW
+      if (g === 1) {
+        c.lapses = (c.lapses || 0) + 1;
+        if (p.relearning_steps.length) { c.interval = intervalFromStability(c.stability, p); toStep(STATES.RELEARNING, p.relearning_steps[0], 0); }
+        else toReview(fuzz(intervalFromStability(c.stability, p), seed, p));
+      } else {
+        const iv = reviewIntervals();
+        let hard = iv[2], good = Math.max(iv[3], hard + 1), easy = Math.max(iv[4], good + 1);
+        if (elapsed === 0) { hard = good = easy = intervalFromStability(c.stability, p); }
+        const pick = g === 2 ? hard : g === 3 ? good : easy;
+        toReview(fuzz(clamp(pick, 1, p.maximum_interval), seed, p));
+      }
+    }
+
+    c.reps = (c.reps || 0) + 1;
+    c.last_review = now;
+    const log = {
+      id: c.id + "-" + now, card_id: c.id, rating: g,
+      state_before: before.state, interval_before: before.interval,
+      interval_after: c.state === STATES.REVIEW ? c.interval : 0,
+      stability_after: +c.stability.toFixed(4), difficulty_after: +c.difficulty.toFixed(4),
+      reviewed_at: now,
+    };
+    return { card: c, log };
+  }
+
+  /** Texto curto do próximo intervalo: "1m", "10m", "1h", "4d", "2,5mês", "1,2a". */
+  function formatDue(next, now, preset) {
+    const p = preset0(preset);
+    if (next.state === STATES.LEARNING || next.state === STATES.RELEARNING) {
+      const m = Math.max(1, Math.round((next.due - now) / MIN));
+      return m < 60 ? m + "m" : m < 1440 ? (Math.round(m / 6) / 10).toString().replace(".", ",") + "h" : Math.round(m / 1440) + "d";
+    }
+    const d = next.due - logicalDay(now, p);
+    if (d < 31) return d + "d";
+    if (d < 365) return (Math.round(d / 3.04) / 10).toString().replace(".", ",") + "mês";
+    return (Math.round(d / 36.5) / 10).toString().replace(".", ",") + "a";
+  }
+
+  /** SchedulerEngine.previewIntervals — os 4 textos que aparecem acima dos botões. */
+  function previewIntervals(card, preset, now) {
+    const out = {};
+    [1, 2, 3, 4].forEach(g => { out[g] = formatDue(scheduleCard(card, preset, g, now).card, now, preset); });
+    return out;
+  }
+
+  /* =================================================================
+   * QueueManager — fila de estudo por baralho (e todos os subbaralhos)
+   * ================================================================= */
+  class QueueManager {
+    /**
+     * @param {object} db { decks:[Deck], presets:{id:DeckPreset}, cards:[Card], notes:[Note], logs:[ReviewLog] }
+     */
+    constructor(db) { this.db = db; }
+    preset(deckId) { const d = this.db.decks.find(x => x.id === deckId); return preset0(d && this.db.presets[d.preset_id]); }
+    /** Ids do baralho e de todos os descendentes (árvore de profundidade ilimitada). */
+    deckTree(deckId) {
+      const out = new Set([deckId]); let grew = true;
+      while (grew) { grew = false; for (const d of this.db.decks) if (d.parent_id != null && out.has(d.parent_id) && !out.has(d.id)) { out.add(d.id); grew = true; } }
+      return out;
+    }
+    /** Quanto já foi feito hoje (dia lógico) nos cartões do conjunto, pelo ReviewLog. */
+    doneToday(cardIds, now, p) {
+      const today = logicalDay(now, p); let nw = 0, rv = 0;
+      for (const l of this.db.logs) {
+        if (!cardIds.has(l.card_id) || logicalDay(l.reviewed_at, p) !== today) continue;
+        if (l.state_before === STATES.NEW) nw++;
+        else if (l.state_before === STATES.REVIEW) rv++;
+      }
+      return { nw, rv };
+    }
+    /**
+     * Fila da sessão:
+     *  1º LEARNING/RELEARNING com due ≤ agora (o mais antigo primeiro);
+     *  2º REVIEW com due ≤ hoje (até o limite restante) e NEW (até o limite restante).
+     *  Sem nada disso, adianta aprendizado que vence em até learn_ahead_minutes (como o Anki).
+     * @param {object} opt { canIntroduce(card) → bool } — regra extra para liberar cartões novos.
+     */
+    buildQueue(deckId, now, opt) {
+      opt = opt || {};
+      const p = this.preset(deckId), tree = this.deckTree(deckId), today = logicalDay(now, p);
+      const cards = this.db.cards.filter(c => tree.has(c.deck_id) && !c.suspended);
+      const done = this.doneToday(new Set(cards.map(c => c.id)), now, p);
+      const lrn = cards.filter(c => (c.state === STATES.LEARNING || c.state === STATES.RELEARNING) && c.due <= now).sort((a, b) => a.due - b.due);
+      const revRoom = Math.max(0, p.max_reviews_per_day - done.rv);
+      const rev = cards.filter(c => c.state === STATES.REVIEW && c.due <= today).sort((a, b) => a.due - b.due || a.id.localeCompare(b.id)).slice(0, revRoom);
+      const nw = cards.filter(c => c.state === STATES.NEW && (!opt.canIntroduce || opt.canIntroduce(c))).slice(0, Math.max(0, p.new_cards_per_day - done.nw));
+      let queue = lrn.concat(rev, nw);
+      if (!queue.length) {
+        const ahead = now + p.learn_ahead_minutes * MIN;
+        queue = cards.filter(c => (c.state === STATES.LEARNING || c.state === STATES.RELEARNING) && c.due <= ahead).sort((a, b) => a.due - b.due);
+      }
+      return { queue, counts: { learning: lrn.length, review: rev.length, new: nw.length }, done };
+    }
+    /** Responde o cartão: atualiza o cartão e grava o ReviewLog. */
+    answer(cardId, rating, now) {
+      const i = this.db.cards.findIndex(c => c.id === cardId);
+      const r = scheduleCard(this.db.cards[i], this.preset(this.db.cards[i].deck_id), rating, now);
+      this.db.cards[i] = r.card; this.db.logs.push(r.log); return r;
+    }
+  }
+
+  const API = { STATES, RATING, DEFAULT_PRESET, FSRS5_W, logicalDay, dayToISO, isoToDay, retrievability,
+    initStability, initDifficulty, nextDifficulty, stabilityAfterRecall, stabilityAfterForget, stabilityShortTerm,
+    intervalFromStability, fuzz, hardDelay, newCard, scheduleCard, previewIntervals, formatDue, QueueManager };
+  if (typeof module === "object" && module.exports) module.exports = API; else root.SRS = API;
+})(typeof window !== "undefined" ? window : this);
+
+</script>
+<script>
 "use strict";
 /* ================= utilidades ================= */
 const $=s=>document.querySelector(s);
@@ -262,7 +554,7 @@ function mergeProg(a,b){a=a||{};b=b||{};const o=Object.assign({},b,a);
 // junta um documento local (com alterações) com o da nuvem, para nada se perder entre site e app
 const isObj=x=>x&&typeof x==="object"&&!Array.isArray(x);
 function mergeDays(L,R){const o=Object.assign({},R,L);for(const d in o){const a=L[d],b=R[d];if(isObj(a)&&isObj(b)){const m=Object.assign({},b,a);if(isObj(a.qs)||isObj(b.qs)){const qs=Object.assign({},b.qs||{},a.qs||{});const am=a.qsm||{},bm=b.qsm||{};if(a.qs&&b.qs)for(const t in a.qs)if(b.qs[t]){const x=JSON.stringify(a.qs[t]),y=JSON.stringify(b.qs[t]);qs[t]=(am[t]||0)!==(bm[t]||0)?((am[t]||0)>(bm[t]||0)?a.qs[t]:b.qs[t]):(x<y?a.qs[t]:b.qs[t])}m.qs=qs;const qm={};for(const t in qs)qm[t]=Math.max(am[t]||0,bm[t]||0);m.qsm=qm}if(a.qp||b.qp)m.qp=Object.assign({},b.qp||{},a.qp||{});if(a.qrec||b.qrec)m.qrec=Object.assign({},b.qrec||{},a.qrec||{});if(a.qdone||b.qdone)m.qdone=Object.assign({},b.qdone||{},a.qdone||{});if(a.qm||b.qm)m.qm=1;o[d]=m}}return o}
-function mergeDoc(k,L,R){if(k==="prog")return mergeProg(L,R);if((k==="qed"||k==="qnote")&&isObj(L)&&isObj(R)){const o=Object.assign({},R,L);["e","r"].forEach(f=>{const a=L[f]||{},b=R[f]||{},m=Object.assign({},b,a);for(const x in b)if(a[x]&&(b[x]._m||0)>(a[x]._m||0))m[x]=b[x];o[f]=m});return o}
+function mergeDoc(k,L,R){if(k==="prog")return mergeProg(L,R);if(k==="fc"&&isObj(L)&&isObj(R)){const lv=L.v||0,rv=R.v||0;if(lv!==rv){const H=lv>rv?L:R,Lo=lv>rv?R:L;return Object.assign({},Lo,H,{c:H.c||{},r:H.r||{},e:Object.assign({},Lo.e,H.e),x:Object.assign({},Lo.x,H.x)})}const c=Object.assign({},R.c,L.c);for(const x in (R.c||{}))if(L.c&&L.c[x]&&(R.c[x].ts||0)>(L.c[x].ts||0))c[x]=R.c[x];return Object.assign({},R,L,{c,r:Object.assign({},R.r,L.r),e:Object.assign({},R.e,L.e),x:Object.assign({},R.x,L.x)})}if((k==="qed"||k==="qnote")&&isObj(L)&&isObj(R)){const o=Object.assign({},R,L);["e","r"].forEach(f=>{const a=L[f]||{},b=R[f]||{},m=Object.assign({},b,a);for(const x in b)if(a[x]&&(b[x]._m||0)>(a[x]._m||0))m[x]=b[x];o[f]=m});return o}
   if(k==="days"&&isObj(L)&&isObj(R)&&isObj(L.d)&&isObj(R.d))return Object.assign({},R,L,{d:mergeDays(L.d,R.d)});if(!isObj(R))return L;if(!isObj(L))return R;if(k==="timer"||k==="config"||k==="cad")return L;
   const del=[...new Set([...(L.del||[]),...(R.del||[])])],D=new Set(del),o=Object.assign({},R,L);
   for(const f in o){const a=L[f],b=R[f];if(f==="del")continue;
@@ -867,11 +1159,11 @@ function topicArts(t){if(D.arts&&D.arts[t.id])return D.arts[t.id];const m=/^\s*(
 /* ================= flashcards e questões ================= */
 const QZ=()=>D.quiz||{};
 const topLabel=id=>{const t=TOP[id];return t?subName(t.s)+" · "+t.n+" "+t.t:""};
-const FCD=()=>{const d=doc("fc");d.c=d.c||{};d.e=d.e||{};d.x=d.x||{};return d};
+const FCD=()=>{const d=doc("fc");if(d.v!==2){d.c={};d.r={};d.v=2;setTimeout(()=>save("fc"),0)}d.c=d.c||{};d.e=d.e||{};d.x=d.x||{};return d};
 const FC=()=>FCD().c;
 // cartões da sessão + edições suas (e) + suspensos (x)
 function fcHid(){if(!S.fxH)S.fxH=new Set(D.fxh||[]);return S.fxH}
-function fcSeed(){const st=FC();let n=0;(D.fx||[]).forEach(x=>{if(x.a&&!st[x.k]){st[x.k]=Object.assign({},x.a,{ak:1});n++}});if(n)save("fc")}
+function fcSeed(){}
 function fcAll(){if(S._fcA&&Date.now()-S._fcT<1500)return S._fcA;S._fcA=fcAll1();S._fcT=Date.now();return S._fcA}
 function fcAll1(){const out=[],E=FCD().e,X=FCD().x,H=fcHid();if(!S.fxSeedT||Date.now()-S.fxSeedT>5000){S.fxSeedT=Date.now();fcSeed()}for(const n in QZ()){(QZ()[n].flash||[]).forEach((c,i)=>{const k=n+"-"+i;if(X[k]||H.has(k))return;const id=c.id||(BYSESS[n]&&BYSESS[n][0]&&BYSESS[n][0].id);const e=E[k]||{};out.push({k,n:+n,id,f:e.f||c.f,v:e.v||c.v,ed:!!E[k]})})}FCU().forEach(u=>{const k="u-"+u.id;if(!X[k])out.push({k,n:sessOf(u.tp),id:u.tp,f:u.f,v:u.v,own:true})});(D.fx||[]).forEach(x=>{const k=x.k;if(X[k]||H.has(k))return;const e=E[k]||{};out.push({k,n:sessOf(x.id),id:x.id,f:e.f||x.f,v:e.v||x.v,ed:!!E[k],ak:1})});return out}
 function fcUnlocked(){return fcAll().filter(c=>fcUnlocked0(c))}
@@ -900,12 +1192,22 @@ function fcNext(c,g){c=c||{};const q=ankQ(c),ease=c.ease||ANK.ease0,seed=String(
   if(g===1)return{q:"rev",step:0,iv:hard,ease:Math.max(1.3,ease-.15)};
   if(g===2)return{q:"rev",step:0,iv:good,ease};
   return{q:"rev",step:0,iv:easy,ease:ease+.15}}
+function FCP(){const c=CFG();return Object.assign({},SRS.DEFAULT_PRESET,{new_cards_per_day:c.fcNew===undefined||c.fcNew===""?20:+c.fcNew,max_reviews_per_day:c.fcRev===undefined||c.fcRev===""?200:+c.fcRev,learning_steps:Array.isArray(c.fcLs)&&c.fcLs.length?c.fcLs:[1,10],relearning_steps:Array.isArray(c.fcRls)?c.fcRls:[10],desired_retention:+c.fcRet||0.9,maximum_interval:+c.fcMax||36500,rollover_hour:c.fcRoll===undefined||c.fcRoll===""?4:+c.fcRoll})}
+function fcToday(){return SRS.dayToISO(SRS.logicalDay(Date.now(),FCP()))}
+const FSTATE={new:"NEW",lrn:"LEARNING",rev:"REVIEW",rlrn:"RELEARNING"},FQ={NEW:"new",LEARNING:"lrn",REVIEW:"rev",RELEARNING:"rlrn"};
+/* adaptador: estado guardado no app (doc "fc") <-> Card do motor (SRS) */
+function fcToEng(k,o){if(!o||!o.reps)return SRS.newCard(k,k,"");const st=FSTATE[o.q]||"REVIEW",lr=st==="LEARNING"||st==="RELEARNING";return {id:k,note_id:k,deck_id:"",state:st,step_index:o.step||0,due:lr?(o.dueT||Date.now()):SRS.isoToDay(o.due||fcToday()),interval:o.iv||0,stability:o.s||(o.iv>0?o.iv:0),difficulty:o.d||(o.iv>0?5:0),reps:o.reps||0,lapses:o.lapses||0,last_review:o.lastT||(o.last?new Date(o.last+"T12:00").getTime():null)}}
+function fcFromEng(c,old){const P=FCP(),lr=c.state==="LEARNING"||c.state==="RELEARNING",o={q:FQ[c.state],step:c.step_index,iv:c.interval,s:+c.stability.toFixed(4),d:+c.difficulty.toFixed(4),reps:c.reps,lapses:c.lapses,lastT:c.last_review,last:SRS.dayToISO(SRS.logicalDay(c.last_review,P)),first:(old&&old.first)||fcToday(),ts:c.last_review};if(lr){o.dueT=c.due;o.due=SRS.dayToISO(SRS.logicalDay(c.due,P))}else o.due=SRS.dayToISO(c.due);return o}
+function fcPrev(o,k){return SRS.previewIntervals(fcToEng(k,o),FCP(),Date.now())}
+const FCL=()=>{const d=doc("fclog");d.l=d.l||[];return d.l};
+function fcGrade(k,g){const st=FC(),now=Date.now(),r=SRS.scheduleCard(fcToEng(k,st[k]),FCP(),g+1,now);st[k]=fcFromEng(r.card,st[k]);const L=FCL(),cut=now-90*864e5;while(L.length&&L[0].t<cut)L.shift();L.push({id:r.log.id,k,g:g+1,sb:r.log.state_before,ib:r.log.interval_before,ia:r.log.interval_after,s:r.log.stability_after,d:r.log.difficulty_after,t:now});save("fc");save("fclog")}
+function fcDone(){const P=FCP(),td=SRS.logicalDay(Date.now(),P);let nw=0,rv=0;for(const l of FCL()){if(SRS.logicalDay(l.t,P)!==td)continue;if(l.sb==="NEW")nw++;else if(l.sb==="REVIEW")rv++}return {nw,rv}}
 function fcLbl(nx){if(nx.mins!==undefined){const m=nx.mins;return m<60?(Math.round(m*10)/10).toString().replace(".",",")+" min":m<1440?(Math.round(m/6)/10).toString().replace(".",",")+" h":Math.round(m/1440)+" d"}return ivTxt(nx.iv)}
 function fcWaitMs(s0){return s0&&s0.dueT?s0.dueT-Date.now():0}
 const ivTxt=d=>d<1?"hoje":d<31?d+"d":d<365?Math.round(d/30)+" mês":(d/365).toFixed(1)+" ano";
-function fcGrade(k,g){const st=FC(),c=st[k]||{},nx=fcNext(c,g),now=Date.now(),o=Object.assign({first:c.first||today()},c,nx,{reps:(c.reps||0)+1,last:today(),ts:now});if(nx.mins!==undefined){o.dueT=now+nx.mins*60000;o.due=today()}else{delete o.dueT;delete o.mins;o.due=addD(today(),nx.iv)}delete o.mins;st[k]=o;save("fc")}
+function fcGradeOld(k,g){const st=FC(),c=st[k]||{},nx=fcNext(c,g),now=Date.now(),o=Object.assign({first:c.first||today()},c,nx,{reps:(c.reps||0)+1,last:today(),ts:now});if(nx.mins!==undefined){o.dueT=now+nx.mins*60000;o.due=today()}else{delete o.dueT;delete o.mins;o.due=addD(today(),nx.iv)}delete o.mins;st[k]=o;save("fc")}
 function fcOrder(){let due=fcDue();if(S.fcTreino){const H=new Set((S.fcHist||[]).map(h=>h.k));due=due.filter(c=>!H.has(c.k))}if(!S.fcTreino){const st=FC(),now=Date.now(),rd=[],lr=[],wt=[];due.forEach(c=>{const w=fcWaitMs(st[c.k]);if(w<=0){if(st[c.k]&&st[c.k].dueT)lr.push(c);else rd.push(c)}else wt.push(c)});lr.sort((a,b)=>st[a.k].dueT-st[b.k].dueT);wt.sort((a,b)=>st[a.k].dueT-st[b.k].dueT);S.fcWait=wt;due=lr.concat(rd);if(!due.length)due=wt.filter(c=>fcWaitMs(st[c.k])<=ANK.ahead*60000)}const sk=S.fcSkip||[];if(sk.length){const a=due.filter(c=>!sk.includes(c.k)),b=sk.map(k=>due.find(c=>c.k===k)).filter(Boolean);due=a.concat(b)}if(S.fcFront){const i=due.findIndex(c=>c.k===S.fcFront);if(i>0)due.unshift(due.splice(i,1)[0])}return due}
-function fcEndStats(){const H=S.fcHist||[],last={};H.forEach(h=>{last[h.k]=h});const L=Object.values(last),n=[0,0,0,0];H.forEach(h=>{if(h.g>=0&&h.g<4)n[h.g]++});const st=FC(),ivs=L.map(h=>{const z=st[h.k]||{};return z.dueT||z.due===today()?0:Math.max(1,diff(today(),z.due||today()))}),cnt=(a,b)=>ivs.filter(x=>x>=a&&x<=b).length,min=Math.max(1,Math.round((Date.now()-(S.fcT0||Date.now()))/60000)),ok=n[1]+n[2]+n[3];
+function fcEndStats(){const H=S.fcHist||[],last={};H.forEach(h=>{last[h.k]=h});const L=Object.values(last),n=[0,0,0,0];H.forEach(h=>{if(h.g>=0&&h.g<4)n[h.g]++});const st=FC(),ivs=L.map(h=>{const z=st[h.k]||{};return z.dueT||z.due===fcToday()?0:Math.max(1,diff(today(),z.due||today()))}),cnt=(a,b)=>ivs.filter(x=>x>=a&&x<=b).length,min=Math.max(1,Math.round((Date.now()-(S.fcT0||Date.now()))/60000)),ok=n[1]+n[2]+n[3];
   let note="";const tp=S.fcFlt&&S.fcFlt.tp,T=today();if(tp&&S.fcRevM!==S.fcT0+tp){S.fcRevM=S.fcT0+tp;if(dueList().some(x=>x.t.id===tp&&x.late>=0)){markRev(tp);note='<div class="card small" style="border-left:4px solid var(--ok)">✓ Revisão de <b>'+esc(topLabel(tp))+'</b> marcada como concluída no Hoje.</div>'}}else if(tp&&S.fcRevM===S.fcT0+tp&&Object.values(P(tp).rev||{}).includes(T))note='<div class="card small" style="border-left:4px solid var(--ok)">✓ Revisão de <b>'+esc(topLabel(tp))+'</b> concluída no Hoje.</div>';
   if(!S.fcFlt){const DD=DAYS();if(!(DD[T]||{}).fcd){DD[T]=Object.assign({},DD[T],{fcd:1});save("days")}}
   const S0=S.fcTreino,cur=S.fcFlt&&S.fcFlt.s,rest=fcQueue(null)||[],by={};S.fcTreino=S0;const nrev=dueList().filter(x=>x.late>=0&&x.t.id!==tp&&fcAll().some(c=>c.id===x.t.id)&&!Object.values(P(x.t.id).rev||{}).includes(T))[0];rest.forEach(c=>{const sb=(TOP[c.id]||{}).s||"";if(sb&&sb!==cur)by[sb]=(by[sb]||0)+1});const nx=Object.keys(by).sort((a,b)=>by[b]-by[a])[0],ef=(errDueF()||[]).length;
@@ -936,7 +1238,7 @@ function fcSheet(){if(!S.fcHist)fcReset0();if(S.fcPos!==null&&S.fcPos!==undefine
   if(!due.length){pageOpen('<h3>Flashcards</h3>'+(navB?'<div class="row">'+navB+'</div>':'')+'<p class="small">Nenhum cartão para hoje. '+(fcUnlocked().length?'Os próximos aparecem nos dias marcados.':'Os cartões aparecem depois que você estuda o tópico (ok, já vi).')+(S.fcFlt?'':' Na aba Flashcards você pode estudar qualquer baralho.')+'</p><div class="row"><button class="btn" data-act="closeSheet">Fechar</button>'+(S.fcFlt&&!S.fcTreino&&!S.fcFlt.err?'<button class="btn ghost sm" data-act="fcMore">Treinar fora da agenda (não muda as datas)</button>':'')+'</div>');return}
   const c=due[0],st=FC()[c.k];S.fcFront=c.k;
   if(S.fcEdit===c.k){pageOpen('<h3>Editar cartão</h3><div class="small muted">'+esc(topLabel(c.id)+" · S"+c.n)+'</div><div class="form"><label class="f wide">Frente (pergunta)<textarea id="fcF" rows="3">'+esc(c.f)+'</textarea></label><label class="f wide">Verso (resposta)<textarea id="fcV" rows="4">'+esc(c.v)+'</textarea></label></div><div class="row"><button class="btn pri" data-act="fcSave" data-k="'+c.k+'">Salvar</button><button class="btn" data-act="fcCancel">Cancelar</button>'+(c.ed?'<button class="btn ghost sm" data-act="fcReset" data-k="'+c.k+'">Voltar ao original</button>':'')+'<button class="btn ghost sm" data-act="fcSusp" data-k="'+c.k+'">Suspender cartão</button></div>');return}
-  const btn=(g,l,key)=>'<button class="r'+g+'" data-act="fcG" data-k="'+c.k+'" data-g="'+g+'" data-key="'+key+'" aria-keyshortcuts="'+key+'">'+l+'<span class="small">'+(S.fcTreino?'treino':fcLbl(fcNext(st,g)))+'</span><kbd>'+key+'</kbd></button>';
+  const btn=(g,l,key)=>'<button class="r'+g+'" data-act="fcG" data-k="'+c.k+'" data-g="'+g+'" data-key="'+key+'" aria-keyshortcuts="'+key+'">'+l+'<span class="small">'+(S.fcTreino?'treino':fcPrev(st,c.k)[g+1])+'</span><kbd>'+key+'</kbd></button>';
   pageOpen('<div class="row between"><h3 style="margin:0">Flashcards</h3><span class="chip">'+due.length+' para hoje</span></div>'+(S.fcTreino?'':fBar)+'<div class="small"><b>'+esc(topLabel(c.id))+'</b> <span class="muted">· S'+c.n+(c.ed?' · editado':'')+'</span></div><div id="fcCard" class="fcFlip'+(S.fcShow?' on':'')+'" data-act="fcFlip" role="button" tabindex="0" aria-label="'+(S.fcShow?'Verso do cartão. Toque para ver a pergunta':'Toque, Enter ou Espaço para virar')+'"><div class="fcIn"><div class="fcFace fcFr"><span class="fcLbl">Pergunta</span><div>'+esc(c.f)+'</div></div><div class="fcFace fcBk"><span class="fcLbl">Resposta</span><div>'+esc(c.v)+'</div></div></div></div>'+(S.fcShow?'<div class="fcRate">'+btn(0,"Errei","4")+btn(1,"Difícil","3")+btn(2,"Bom","2")+btn(3,"Fácil","1")+'</div>':'<button class="btn pri" style="width:100%" data-act="fcShow">Mostrar resposta <span class="small">(Enter ou Espaço)</span></button>')+(S.fcShow?memBox(c):'')+'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+(navB||'<button class="btn" disabled>◀ Voltar</button>')+'<button class="btn" data-act="fcSkipC" data-k="'+c.k+'"'+(due.length>1?'':' disabled')+'>Avançar ▶</button></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn ghost sm" data-act="fcEditOpen" data-k="'+c.k+'">✎ Editar cartão</button><button class="btn ghost sm" data-act="closeSheet">Parar</button></div><p class="small muted" style="margin:0;text-align:center">Atalhos: Enter ou Espaço vira · 4 Errei · 3 Difícil · 2 Bom · 1 Fácil</p>')}
 /* questões */
 const QE=()=>{const d=doc("qerr");d.l=d.l||{};return d.l};
@@ -1274,17 +1576,17 @@ function cadTopicSheet(id){const t=TOP[id],m=CAD(id),n=NOTAS()[id]||{};
 const FCU=()=>{const d=doc("fcu");d.l=d.l||[];return d.l}; // seus cartões: {id,tp,f,v,ts}
 const sessOf=tp=>(TOP[tp]||{}).x||0;
 function fcQueue(flt){const r=fcQueue0(flt);return Array.isArray(r)?pickUnique(r,1e9,c=>c.f):r}
-function fcQueue0(flt){const T=today(),st=FC(),c=CFG(),lim=+c.fcNew||20;if(flt&&flt.err){const r=FER();return errDueF().sort((a,b)=>r[a.k].nx.localeCompare(r[b.k].nx))}
+function fcQueue0(flt){const T=fcToday(),st=FC(),c=CFG(),P0=FCP(),lim=P0.new_cards_per_day,DN=fcDone(),revLim=P0.max_reviews_per_day;if(flt&&flt.err){const r=FER();return errDueF().sort((a,b)=>r[a.k].nx.localeCompare(r[b.k].nx))}
   const all=fcAll().filter(x=>!flt||(flt.ids?flt.ids.includes(x.id):flt.tp?x.id===flt.tp:(TOP[x.id]||{}).s===flt.s));
   const pool=flt?(flt.tp?all:all.filter(x=>!x.ak||fcRead(x.id))):all.filter(x=>x.own||(st[x.k]&&!x.ak)||fcUnlocked0(x));
-  if(flt){const rv=pool.filter(x=>st[x.k]&&st[x.k].due<=T).sort((a,b)=>(st[a.k].due).localeCompare(st[b.k].due)),nw2=(()=>{const nT=Object.values(st).filter(s=>s.first===T).length;let rm=Math.max(0,lim-nT);return pool.filter(x=>!st[x.k]&&(!x.ak||rm-->0))})();if(S.fcTreino)return pool.slice().sort((a,b)=>(st[a.k].due||"").localeCompare(st[b.k].due||""));return rv.concat(nw2)}
+  if(flt){const rv0=pool.filter(x=>st[x.k]&&st[x.k].due<=T).sort((a,b)=>(st[a.k].due).localeCompare(st[b.k].due)),isL=x=>st[x.k].dueT||st[x.k].q==="lrn"||st[x.k].q==="rlrn",rv=rv0.filter(isL).concat(rv0.filter(x=>!isL(x)).slice(0,Math.max(0,revLim-DN.rv))),nw2=pool.filter(x=>!st[x.k]).slice(0,Math.max(0,lim-DN.nw));if(S.fcTreino)return pool.slice().sort((a,b)=>(st[a.k].due||"").localeCompare(st[b.k].due||""));return rv.concat(nw2)}
   const rev=pool.filter(x=>st[x.k]&&st[x.k].due<=T).sort((a,b)=>(st[a.k].due).localeCompare(st[b.k].due)||((st[a.k].ts||0)-(st[b.k].ts||0)));
-  const newToday=Object.values(st).filter(s=>s.first===T).length,room=Math.max(0,lim-newToday);
-  const revLim=+c.fcRev||200,revToday=Object.values(st).filter(s=>s.last===T&&s.first!==T&&!s.dueT).length,lrnNow=rev.filter(x=>st[x.k].dueT||st[x.k].q==='lrn'||st[x.k].q==='rlrn'),revOnly=rev.filter(x=>!lrnNow.includes(x)).slice(0,Math.max(0,revLim-revToday));
+  const room=Math.max(0,lim-DN.nw);
+  const revToday=DN.rv,lrnNow=rev.filter(x=>st[x.k].dueT||st[x.k].q==='lrn'||st[x.k].q==='rlrn'),revOnly=rev.filter(x=>!lrnNow.includes(x)).slice(0,Math.max(0,revLim-revToday));
   const nw=pool.filter(x=>!st[x.k]).slice(0,room);return lrnNow.concat(revOnly,nw)}
 function fcRead(id){const p=id&&P(id);return !!(p&&(p.bd||p.first))}
 function fcUnlocked0(c){if(c.ak)return fcRead(c.id);return (BYSESS[c.n]||[]).some(t=>P(t.id).first)||(c.id&&P(c.id).first)}
-function fcStats(cards){const T=today(),st=FC();let nw=0,due=0,lrn=0;cards.forEach(c=>{const s=st[c.k];if(!s)nw++;else if(s.due<=T)due++;else lrn++});return {n:cards.length,nw,due,lrn}}
+function fcStats(cards){const T=fcToday(),st=FC();let nw=0,due=0,lrn=0;cards.forEach(c=>{const s=st[c.k];if(!s)nw++;else if(s.due<=T)due++;else lrn++});return {n:cards.length,nw,due,lrn}}
 /* ================= Lei seca: Vade Mecum de Questões, Raio-X, lei decodificada, tabelas, doutrina ================= */
 let VMX=null,LTAB=null;
 const lsBy=k=>(D.ls||[]).find(x=>x.k===k)||{k,n:k.toUpperCase(),a:[]};
@@ -1443,7 +1745,7 @@ function vCards(){if(S.trMode==="c")return '<div class="stack"><h2 style="margin
   const all=fcAll(),st=FC(),T=today(),c=CFG(),flt=S.fcBr;
   let h='<div class="stack"><h2 style="margin:0">Treino</h2>'+trSeg()+'<div class="row between"><h3 style="margin:0">Flashcards</h3><button class="btn pri" data-act="fcStudy" data-s="" data-tp="">Estudar hoje ('+fcQueue(null).length+')</button></div>'+
   '<p class="small muted" style="margin:0">Repetição espaçada igual à do Anki. "Estudar hoje" traz as revisões vencidas e os cartões novos dos assuntos que você já estudou. Para puxar um baralho inteiro, toque em Estudar na matéria ou no assunto.</p>'+
-  '<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="fcNewCard">+ Novo cartão</button><button class="btn sm" data-act="fcImpOpen">⬆ Importar</button><button class="btn sm" data-act="anki">⬇ Exportar para o Anki</button><button class="btn sm ghost" data-act="fcSuspList">Excluídos ('+Object.keys(FCD().x).length+')</button><label class="small row" style="gap:4px">Novos por dia <input type="number" min="0" max="200" value="'+(c.fcNew||20)+'" data-chg="cfgN" data-k="fcNew" style="width:64px"></label></div>';
+  '<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="fcNewCard">+ Novo cartão</button><button class="btn sm" data-act="fcOpts">⚙ Opções do agendador</button><button class="btn sm" data-act="fcImpOpen">⬆ Importar</button><button class="btn sm" data-act="anki">⬇ Exportar para o Anki</button><button class="btn sm ghost" data-act="fcSuspList">Excluídos ('+Object.keys(FCD().x).length+')</button><label class="small row" style="gap:4px">Novos por dia <input type="number" min="0" max="200" value="'+(c.fcNew||20)+'" data-chg="cfgN" data-k="fcNew" style="width:64px"></label></div>';
   h+='<input type="search" id="fcQ" placeholder="Buscar nos cartões (frente ou verso)" value="'+esc(S.fcQ||"")+'" data-inp="fcQ">';
   const q=norm(S.fcQ||"").trim();
   if(q){const r=all.filter(x=>norm(x.f+" "+x.v).includes(q)).slice(0,60);return h+'<section class="card"><h3>'+r.length+' cartão(ões)</h3><div class="list">'+r.map(fcRow).join("")+'</div></section></div>'}
@@ -1599,6 +1901,8 @@ const ACT={
   lsTopic:el=>{const t=TOP[el.dataset.id];if(!t)return;closeSheet();S.q=t.t+" "+(topicArts(t)||"");S.ansBack="";answerSheet()},
   trMode:el=>{S.trMode=el.dataset.v;render()},
   qNoteSave:el=>{const ta=document.querySelector('textarea[data-inp="qNote"][data-k="'+CSS.escape(el.dataset.k)+'"]');if(ta)INP.qNote(ta);clearTimeout(S.qnT);save("qnote");const o=$("#qnOk");if(o){o.textContent=ta&&ta.value.trim()?"✓ Salvo":"✓ Observação apagada";clearTimeout(S.qnOkT);S.qnOkT=setTimeout(()=>{const x=$("#qnOk");if(x)x.textContent=""},2500)}},
+  fcOpts:()=>{const P=FCP(),c=CFG(),n=(k,l,v,mn,mx,st)=>'<label class="f">'+l+'<input type="number" min="'+mn+'" max="'+mx+'" step="'+(st||1)+'" value="'+v+'" data-chg="fcOpt" data-k="'+k+'"></label>',D0=fcDone();pageOpen('<h3 style="margin:0">⚙ Opções do agendador (FSRS)</h3><p class="small muted" style="margin:0">Mesmo funcionamento do Anki com FSRS: cada cartão tem a sua estabilidade (S) e dificuldade (D), e o intervalo é calculado para você lembrar com a retenção desejada. Vale para todos os baralhos (matérias e assuntos).</p><div class="form">'+n("fcNew","Cartões novos por dia",P.new_cards_per_day,0,999)+n("fcRev","Máximo de revisões por dia",P.max_reviews_per_day,0,9999)+'<label class="f">Passos de aprendizado (min)<input type="text" value="'+P.learning_steps.join(" ")+'" data-chg="fcSteps" data-k="fcLs" placeholder="1 10"></label><label class="f">Passos de reaprendizado (min)<input type="text" value="'+P.relearning_steps.join(" ")+'" data-chg="fcSteps" data-k="fcRls" placeholder="10"></label>'+n("fcRet","Retenção desejada (0,80 a 0,97)",P.desired_retention,0.8,0.97,0.01)+n("fcMax","Intervalo máximo (dias)",P.maximum_interval,1,36500)+n("fcRoll","Hora da virada do dia",P.rollover_hour,0,23)+'</div><div class="card small">Feitos hoje (dia lógico '+fdy(fcToday())+'): <b>'+D0.nw+'</b> novos e <b>'+D0.rv+'</b> revisões.</div>')},
+  trFc:()=>{S.view="cards";S.trMode="f";render();window.scrollTo(0,0)},
   qcOpen:el=>{const q=qzAll().find(x=>x.k===el.dataset.k);if(q)qzStart([q],"Questão comentada")},
   qcAll:()=>{const f=S.qcF||"";const L=qNoteList().filter(x=>!f||qSub(x.q)===f).map(x=>x.q);if(L.length)qzStart(L,"Questões comentadas")},
   vmView:el=>{const f=vmF();f.v=el.dataset.v;f.lim=0;render();window.scrollTo(0,0)},
@@ -1763,7 +2067,7 @@ window.__onImport=t=>{if(!t)return;if(S.fcImpWait){S.fcImpWait=0;const a=$("#fcI
 window.__androidMsg=m=>toast(m);
 ACT.androidImport=()=>{AB&&AB.pickFile()};
 window.__androidBack=()=>{if($("#layer").innerHTML){closeSheet();return}if(S.sub){S.sub=null;render();return}if(S.maisSub){S.maisSub=null;render();return}if(S.view!=="hoje"){S.view="hoje";render();window.scrollTo(0,0);return}AB&&AB.exit()};
-const CHG={qcF:el=>{S.qcF=el.value;render()},
+const CHG={fcOpt:el=>{const k=el.dataset.k;let v=+String(el.value).replace(",",".");if(isNaN(v))return;if(k==="fcRet")v=Math.min(0.97,Math.max(0.8,v));CFG()[k]=v;save("config");toast("Opção salva.")},fcSteps:el=>{const L=String(el.value).replace(/,/g," ").split(/\s+/).map(Number).filter(x=>x>0);CFG()[el.dataset.k]=L;save("config");toast("Passos salvos: "+(L.join(" ")||"nenhum")+" min.")},qcF:el=>{S.qcF=el.value;render()},
   fiFs:el=>{(S.fiF=S.fiF||{}).s=el.value;render()},
   fiFq:el=>{const f=S.fiF=S.fiF||{};if(f.q===el.value)return;f.q=el.value;setTimeout(render,0)},
   fiS:el=>{fiKeep();S.fiEd.tp="";render()},

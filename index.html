@@ -922,7 +922,8 @@ function vQdia(){const T=today(),z=S.qz&&S.qz.page?S.qz:null;if(z&&!z.tag)return
   if(z.fim){const nerr=nf-na;h+='<section class="card stack" style="border-left:4px solid '+(nf>=z.qs.length?'var(--ok)':'var(--warn)')+'"><b>'+(nf>=z.qs.length?'Bloco concluído ✓':'Resumo do bloco')+'</b><div><b class="num">'+na+' de '+nf+'</b> certas ('+pct(na,nf)+'%)'+(nf<z.qs.length?' · faltam '+(z.qs.length-nf):'')+'</div>'+(nerr?'<div class="small">As erradas ficam em Questões que errei e voltam na data de revisão.</div>':'')+'</section>'}
   h+='<section class="card stack"><div class="row between"><b class="small">Questão '+(z.i+1)+' de '+z.qs.length+'</b></div>'+(S.qzH||'')+'</section>';
   return h+'</div>'}
-function vHoje(){
+function vHoje(){return (S.dayOff?"":mentorBanner())+vHoje0()}
+function vHoje0(){
   if(S.dayOff&&S.dayOff<0)return vDiaPassado(addD(today(),S.dayOff));
   const T=today(),c=CFG(),plan=PLAN,d0=plan.days[0],E0=escById(d0.esc)||{nome:d0.esc,jan:""};
   const studied=D.topics.filter(t=>t.c&&!t.dup&&P(t.id).first).length,total=D.topics.filter(t=>t.c&&!t.dup).length;
@@ -1178,10 +1179,10 @@ setInterval(tickTimer,1000);
 /* ================= tela: MAIS ================= */
 const MAIS=[["materias_","Matérias","lista do edital por matéria, status de cada assunto"],["flash","Flashcards e questões","cartões com revisão espaçada, questões por sessão, Anki"],["simulado","Simulado e baterias","simulado cronometrado e bateria dos seus erros"],["dominio","Mapa de domínio","% de acerto por assunto do edital"],["grupo","Grupo de estudos","tema semanal da oral e da discursiva"],["correcao","Corrigir discursiva","envie sua resposta para correção"],["google","Atalhos Google e Claude","Drive, NotebookLM, Gemini"],["questoes","Questões e simulados","baterias, simulados e padrão de erros"],["erros","Caderno de erros","com fundamento legal e data de reestudo"],["disc","Discursiva e oral","treinos com nota e pontos a melhorar"],["leit","Lei seca e doutrina","até onde você leu em cada lei e livro"],["sumulas","Súmulas","vinculantes, STF e STJ"],["info","Informativos","STF e STJ lidos"],["tec","Histórico TEC","questões feitas antes desta versão"],["diag","Diagnóstico 2025","prova anterior e metas"],["metodo","Método","o que a evidência suporta"],["config","Configurações","prova, escalas, horas, revisões"],["backup","Backup","exportar e importar seus dados"]];
 function vMais(){
-  if(S.maisSub){const f={questoes:vQuestoes,erros:vErros,disc:vDisc,leit:vLeit,sumulas:vSumulas,info:vInfo,tec:vTec,diag:vDiag,metodo:vMetodo,flash:vFlash,dominio:vDominio,grupo:vGrupo,correcao:vCorrecao,google:vGoogle,simulado:vSimulado,config:vConfig,backup:vBackup,mod:vMod}[S.maisSub];
+  if(S.maisSub){const f={questoes:vQuestoes,erros:vErros,disc:vDisc,leit:vLeit,sumulas:vSumulas,info:vInfo,tec:vTec,diag:vDiag,metodo:vMetodo,flash:vFlash,dominio:vDominio,grupo:vGrupo,correcao:vCorrecao,google:vGoogle,simulado:vSimulado,config:vConfig,backup:vBackup,mod:vMod,mentoria:vMentoria,tutorial:vTutorial,stu:vStu}[S.maisSub];
     return '<div class="stack"><div class="row"><button class="btn sm ghost" data-act="mais" data-v="">← Mais</button></div>'+f()+'</div>'}
   const ax=supaOn()?supaSess():null;
-  return '<div class="stack"><h2>Mais controles</h2>'+(supaOn()?'<section class="card row between" style="gap:8px;flex-wrap:wrap"><div class="small">'+(ax?'👤 Conectado como <b>'+esc(ax.email||"")+'</b>':'👤 Sem conta: dados só neste aparelho')+'</div>'+(ax?'<button class="btn sm danger" data-act="logout">'+(S.confirmOut?'Toque de novo para sair':'Sair da conta')+'</button>':'<button class="btn sm pri" data-act="goLogin">Entrar ou criar conta</button>')+'</section>':'')+(S.isMod?'<button class="btn pri" data-act="mais" data-v="mod">👥 Usuários e acesso (moderador)</button>':'')+'<div class="menu">'+MAIS.map(([k,l,d])=>'<button data-act="mais" data-v="'+k+'"><b>'+l+'</b><span class="small muted">'+d+'</span></button>').join("")+'</div><p class="small muted">Próxima fase: material de estudo consolidado a partir do seu Google Drive, com a lei seca sempre conferida no Planalto, e importação do que você já fez no Notion.</p></div>';
+  return '<div class="stack"><h2>Mais controles</h2>'+(supaOn()?'<section class="card row between" style="gap:8px;flex-wrap:wrap"><div class="small">'+(ax?'👤 Conectado como <b>'+esc(ax.email||"")+'</b>':'👤 Sem conta: dados só neste aparelho')+'</div>'+(ax?'<button class="btn sm danger" data-act="logout">'+(S.confirmOut?'Toque de novo para sair':'Sair da conta')+'</button>':'<button class="btn sm pri" data-act="goLogin">Entrar ou criar conta</button>')+'</section>':'')+(S.isMod?'<button class="btn pri" data-act="mais" data-v="mod">👥 Alunos, acesso e mensagens (mentor)'+(msgUnread().length?' · '+msgUnread().length+' nova'+(msgUnread().length>1?'s':''):'')+'</button>':ax&&!window.__APP_DATA?'<button class="btn pri" data-act="mais" data-v="mentoria">💬 Mentoria: falar com o mentor'+(msgUnread().length?' · '+msgUnread().length+' nova'+(msgUnread().length>1?'s':''):'')+'</button>':'')+'<div class="menu">'+MAIS.map(([k,l,d])=>'<button data-act="mais" data-v="'+k+'"><b>'+l+'</b><span class="small muted">'+d+'</span></button>').join("")+'</div><p class="small muted">Próxima fase: material de estudo consolidado a partir do seu Google Drive, com a lei seca sempre conferida no Planalto, e importação do que você já fez no Notion.</p></div>';
 }
 function recForm(kind,fields){
   return '<details class="card"><summary style="cursor:pointer;font-weight:600">+ Novo registro</summary><div class="form" style="margin-top:10px">'+fields.map(f=>{const id="f_"+f[0];
@@ -2546,16 +2547,80 @@ function vGate(){const x=supaSess()||{},g=S.gate;
 function renderGate(){const m=$("#main");if(!m)return;m.innerHTML=(S.gate==="login"||S.dbState==="login")?vLogin():vGate()}
 /* moderador: lista as contas e libera ou bloqueia */
 async function modLoad(){try{S.modL=await supaReq("GET","azimute_members?select=user_id,email,status,is_mod,created_at&order=created_at.desc")||[];S.modErr=null}catch(e){S.modErr=e.message}render()}
-function vMod(){if(!S.isMod)return '<section class="card"><p class="small">Só o moderador vê esta área.</p></section>';if(!S.modL&&!S.modErr){modLoad();return '<section class="card"><div class="skel" style="height:80px"></div></section>'}
+function vMod(){if(!S.isMod)return '<section class="card"><p class="small">Só o moderador vê esta área.</p></section>';S.stuU=null;if(!S.msgs&&!S.msgErr&&!S.msgLd){S.msgLd=1;msgLoad().then(render)}if(!S.modL&&!S.modErr){modLoad();return '<section class="card"><div class="skel" style="height:80px"></div></section>'}
   const L=S.modL||[],cnt=k=>L.filter(x=>x.status===k).length,lab={pending:"Aguardando",approved:"Liberado",blocked:"Bloqueado"},col={pending:"var(--warn)",approved:"var(--ok)",blocked:"var(--bad)"};
-  return '<h2>👥 Usuários e acesso</h2><section class="card stack"><p class="small muted" style="margin:0">Quem cria conta no Azimute fica aguardando até você liberar. Cada pessoa vê só o próprio progresso; ninguém vê o de outra pessoa, nem você. Bloquear tira o acesso ao material na próxima vez que a pessoa abrir o app com internet.</p><div class="row" style="gap:6px;flex-wrap:wrap"><span class="chip" style="color:var(--warn)">'+cnt("pending")+' aguardando</span><span class="chip" style="color:var(--ok)">'+cnt("approved")+' liberados</span><span class="chip" style="color:var(--bad)">'+cnt("blocked")+' bloqueados</span><button class="btn sm ghost" data-act="modReload">↻ Atualizar</button></div>'+(S.modErr?'<div class="banner">Não consegui carregar a lista: '+esc(S.modErr)+'</div>':'')+'</section>'+
-  '<section class="card"><div class="list">'+(L.length?L.map(u=>'<div class="item"><div class="grow"><div class="t">'+esc(u.email||"(sem e-mail)")+(u.is_mod?' · <b>moderador</b>':'')+'</div><div class="small" style="color:'+col[u.status]+'">'+lab[u.status]+'<span class="muted"> · desde '+esc(String(u.created_at||"").slice(0,10).split("-").reverse().join("/"))+'</span></div></div>'+(u.is_mod?'':(u.status!=="approved"?'<button class="btn sm pri" data-act="modSet" data-u="'+esc(u.user_id)+'" data-s="approved">Liberar</button>':'')+(u.status!=="blocked"?'<button class="btn sm danger" data-act="modSet" data-u="'+esc(u.user_id)+'" data-s="blocked">Bloquear</button>':''))+'</div>').join(""):'<div class="item small muted">Ninguém criou conta ainda.</div>')+'</div></section>'}
+  return '<h2>👥 Alunos e acesso</h2><button class="btn ghost sm" data-act="mais" data-v="tutorial">📖 Como funciona a mentoria</button><section class="card stack"><p class="small muted" style="margin:0">Quem cria conta no Azimute fica aguardando até você liberar. Cada aluno vê só o próprio progresso. Você, como mentor, acompanha a evolução de cada um em 📊 Acompanhar e conversa com ele na mesma tela. Bloquear tira o acesso ao material na próxima vez que a pessoa abrir o app com internet.</p><div class="row" style="gap:6px;flex-wrap:wrap"><span class="chip" style="color:var(--warn)">'+cnt("pending")+' aguardando</span><span class="chip" style="color:var(--ok)">'+cnt("approved")+' liberados</span><span class="chip" style="color:var(--bad)">'+cnt("blocked")+' bloqueados</span><button class="btn sm ghost" data-act="modReload">↻ Atualizar</button></div>'+(S.modErr?'<div class="banner">Não consegui carregar a lista: '+esc(S.modErr)+'</div>':'')+'</section>'+
+  '<section class="card"><div class="list">'+(L.length?L.map(u=>'<div class="item"><div class="grow"><div class="t">'+esc(u.email||"(sem e-mail)")+(u.is_mod?' · <b>moderador</b>':'')+'</div><div class="small" style="color:'+col[u.status]+'">'+lab[u.status]+'<span class="muted"> · desde '+esc(String(u.created_at||"").slice(0,10).split("-").reverse().join("/"))+'</span></div></div>'+(u.status==="approved"&&!u.is_mod?(()=>{const n=(S.msgs||[]).filter(m=>m.from_user===u.user_id&&!m.to_user&&!m.read_at).length;return '<button class="btn sm" data-act="stuOpen" data-u="'+esc(u.user_id)+'">📊 Acompanhar'+(n?' · 💬 '+n:'')+'</button>'})():'')+(u.is_mod?'':(u.status!=="approved"?'<button class="btn sm pri" data-act="modSet" data-u="'+esc(u.user_id)+'" data-s="approved">Liberar</button>':'')+(u.status!=="blocked"?'<button class="btn sm danger" data-act="modSet" data-u="'+esc(u.user_id)+'" data-s="blocked">Bloquear</button>':''))+'</div>').join(""):'<div class="item small muted">Ninguém criou conta ainda.</div>')+'</div></section>'}
 const GATE_ACT={
   gateAgain:()=>location.reload(),
   gateOut:()=>{lsSet(SK,null);lsSet(CK,null);lsSet(LSK+"-mod",null);location.reload()},
   modReload:()=>{S.modL=null;S.modErr=null;render()},
   modSet:async el=>{const u=el.dataset.u,st=el.dataset.s;try{await supaReq("PATCH","azimute_members?user_id=eq."+u,{status:st,updated_at:new Date().toISOString()},{Prefer:"return=minimal"});const x=(S.modL||[]).find(y=>y.user_id===u);if(x)x.status=st;toast(st==="approved"?"Acesso liberado.":"Acesso bloqueado.");render()}catch(e){toast("Não consegui: "+e.message)}}};
 Object.assign(ACT,GATE_ACT);
+/* ================= mentoria: conta mestre acompanha os alunos e conversa com cada um ================= */
+const MK={msg:["💬","Mensagem"],duvida:["❓","Dúvida"],resp:["✅","Resposta"],lembrete:["⏰","Lembrete"],sugestao:["💡","Sugestão"]};
+const myUid=()=>{const x=supaSess();return x&&jwtSub(x.at)};
+const fdt=t=>{const d=new Date(t);return isNaN(d)?"":d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})+" "+d.toTimeString().slice(0,5)};
+async function msgLoad(){if(!supaOn()||!supaSess()||window.__APP_DATA)return;try{S.msgs=await supaReq("GET","azimute_msgs?select=*&order=created_at.asc&limit=1000")||[];S.msgErr=null}catch(e){S.msgErr=e.message}}
+function msgUnread(){const me=myUid(),L=S.msgs||[];return S.isMod?L.filter(m=>!m.to_user&&!m.read_at):L.filter(m=>m.to_user===me&&!m.read_at)}
+async function msgMarkRead(list){const ids=list.filter(m=>!m.read_at).map(m=>m.id);if(!ids.length)return;const now=new Date().toISOString();list.forEach(m=>{if(!m.read_at)m.read_at=now});
+  try{await supaReq("PATCH","azimute_msgs?id=in.("+ids.join(",")+")",{read_at:now},{Prefer:"return=minimal"})}catch(e){}}
+function msgThread(L,me){return L.length?'<div class="stack" style="gap:8px">'+L.map(m=>{const mine=m.from_user===me,k=MK[m.kind]||MK.msg;return '<div class="card stack" style="gap:4px;margin:0;'+(mine?'margin-left:12%;background:color-mix(in srgb,var(--accent) 8%,var(--surface))':'margin-right:12%')+'"><div class="row between small"><b>'+k[0]+' '+k[1]+(mine?' · você':S.isMod?'':' · mentor')+'</b><span class="muted">'+fdt(m.created_at)+(mine&&m.read_at?' · lida':'')+'</span></div>'+richShow(m.body)+'</div>'}).join("")+'</div>':'<p class="small muted" style="margin:0">Nenhuma mensagem ainda.</p>'}
+function msgForm(kinds,to){return '<section class="card stack"><div class="form"><label class="f">Tipo<select id="msgK">'+kinds.map(k=>'<option value="'+k+'">'+MK[k][0]+' '+MK[k][1]+'</option>').join("")+'</select></label><label class="f wide">Texto<textarea id="msgB" rows="4" data-rich placeholder="Escreva aqui"></textarea></label></div><button class="btn pri" data-act="msgSend"'+(to?' data-to="'+esc(to)+'"':'')+'>Enviar</button></section>'}
+// aluno: conversa com o mentor
+function vMentoria(){if(!S.msgs&&!S.msgErr){msgLoad().then(render);return '<section class="card"><div class="skel" style="height:80px"></div></section>'}
+  const me=myUid(),L=(S.msgs||[]).filter(m=>m.from_user===me||m.to_user===me);setTimeout(()=>msgMarkRead(L.filter(m=>m.to_user===me)),800);
+  return '<h2>💬 Mentoria</h2><p class="small muted">Aqui ficam as mensagens, lembretes e sugestões do seu mentor. Mande as suas dúvidas por aqui; só você e o mentor veem esta conversa.</p>'+(S.msgErr?'<div class="banner">Não consegui carregar: '+esc(S.msgErr)+'</div>':'')+msgThread(L,me)+msgForm(["duvida","msg"])+'<button class="btn ghost sm" data-act="mais" data-v="tutorial">📖 Como funciona a mentoria</button>'}
+// mentor: alunos, evolução e conversa
+function modUserMsgs(u){return (S.msgs||[]).filter(m=>m.from_user===u||m.to_user===u)}
+async function stuDocs(u){const T=today(),ms=[0,1,2].map(i=>{const d=new Date(T+"T12:00");d.setMonth(d.getMonth()-i);return "log-"+d.toISOString().slice(0,7)});
+  const r=await supaReq("GET","azimute_docs?select=name,data,updated_at&user_id=eq."+u+"&name=in.("+["prog","qa","fclog"].concat(ms).join(",")+")")||[];const o={};r.forEach(x=>o[x.name]=x);return o}
+function stuSummary(o){const T=today(),day=n=>addD(T,-n),pg=(o.prog&&o.prog.data&&o.prog.data.t)||{},cont=D.topics.filter(t=>t.c&&!t.dup);
+  const st=cont.filter(t=>{const p=pg[t.id]||{};return p.first||p.bd}),revs=Object.values(pg).reduce((a,p)=>a+Object.keys(p.rev||{}).length,0);
+  const qa=((o.qa&&o.qa.data&&o.qa.data.l)||[]),q7=qa.filter(r=>r[1]>=day(6)),log=Object.keys(o).filter(k=>k.startsWith("log-")).flatMap(k=>(o[k].data&&o[k].data.r)||[]);
+  const mins=n=>log.filter(e=>e.date>=day(n-1)).reduce((a,e)=>a+(+e.min||0),0),fc=((o.fclog&&o.fclog.data&&o.fclog.data.l)||[]).filter(l=>l.t>=Date.now()-7*864e5).length;
+  const last=Object.values(o).map(x=>x.updated_at||"").sort().pop()||"";const d14=[...Array(14)].map((_,i)=>day(13-i)).map(d=>log.filter(e=>e.date===d).reduce((a,e)=>a+(+e.min||0),0));
+  const sub=D.subjects.map(s=>{const ts=cont.filter(t=>t.s===s.key);return [s.short||s.key,ts.filter(t=>{const p=pg[t.id]||{};return p.first||p.bd}).length,ts.length]});
+  return {st:st.length,tot:cont.length,revs,qn:qa.length,qok:qa.filter(r=>r[2]).length,q7:q7.length,q7ok:q7.filter(r=>r[2]).length,m7:mins(7),m30:mins(30),fc,last,d14,sub}}
+function stuPage(u){const U=(S.modL||[]).find(x=>x.user_id===u)||{},R=S.stu&&S.stu[u],me=myUid();
+  let h='<div class="row between"><h3 style="margin:0">'+esc(U.email||"Aluno")+'</h3><button class="btn sm ghost" data-act="mais" data-v="mod">← Alunos</button></div>';
+  if(!R)h+='<section class="card"><div class="skel" style="height:120px"></div></section>';
+  else if(R.err)h+='<div class="banner">Não consegui ler o progresso: '+esc(R.err)+'. Confira se o roteiro da mentoria foi rodado no Supabase.</div>';
+  else{const x=R.sum,mx=Math.max(30,...x.d14),kp=(n,t)=>'<div class="kpi"><b class="num" style="font-size:1.4rem">'+n+'</b><span class="small muted">'+t+'</span></div>';
+    h+='<section class="card stack"><div class="small muted">Última atividade sincronizada: '+(x.last?fdt(x.last):'nenhuma ainda')+'</div><div class="grid2">'+kp(x.st+' / '+x.tot,'tópicos estudados ('+pct(x.st,x.tot)+'% do edital)')+kp(hm(x.m7),'estudo nos últimos 7 dias · '+hm(x.m30)+' em 30 dias')+kp(x.q7+(x.q7?' · '+pct(x.q7ok,x.q7)+'%':''),'questões em 7 dias · '+x.qn+' no total ('+pct(x.qok,x.qn)+'% de acerto)')+kp(x.fc,'flashcards revisados em 7 dias · '+x.revs+' revisões de tópico feitas')+'</div>'+
+    '<div class="small"><b>Minutos por dia (14 dias)</b></div><div class="row" style="gap:3px;align-items:flex-end;height:70px">'+x.d14.map(v=>'<div title="'+v+' min" style="flex:1;background:var(--accent);opacity:'+(v?1:.2)+';height:'+Math.max(3,Math.round(v/mx*66))+'px;border-radius:3px"></div>').join("")+'</div>'+
+    '<div class="list">'+x.sub.map(s=>'<div class="item"><div class="grow small"><b>'+esc(s[0])+'</b><div class="qbar"><i style="width:'+pct(s[1],s[2])+'%"></i></div></div><span class="small num">'+s[1]+'/'+s[2]+'</span></div>').join("")+'</div></section>'}
+  const L=modUserMsgs(u);setTimeout(()=>msgMarkRead(L.filter(m=>!m.to_user)),800);
+  return h+'<h3 style="margin:8px 0 0">Conversa</h3>'+msgThread(L,me)+msgForm(["msg","resp","lembrete","sugestao"],u)}
+async function stuOpen(u){S.stu=S.stu||{};S.stuU=u;S.stu[u]=null;S.maisSub="stu";render();window.scrollTo(0,0);
+  try{const [o]=await Promise.all([stuDocs(u),S.msgs?null:msgLoad()]);S.stu[u]={sum:stuSummary(o)}}catch(e){S.stu[u]={err:e.message}}render()}
+function vStu(){return S.stuU?stuPage(S.stuU):vMod()}
+/* tutorial */
+function vTutorial(){const st=(n,t,d)=>'<div class="item"><span class="chip num">'+n+'</span><div class="grow"><b>'+t+'</b><div class="small">'+d+'</div></div></div>';
+  return '<h2>📖 Como funciona a mentoria</h2><section class="card stack"><h3 style="margin:0">Para o aluno</h3><div class="list">'+
+  st(1,"Crie a sua conta","Abra o site, toque em Criar conta e use o seu e-mail. Confirme o e-mail se o Supabase pedir.")+
+  st(2,"Espere a liberação","Enquanto o mentor não liberar, aparece \"Aguardando liberação\". Avise o mentor e depois toque em Verificar de novo.")+
+  st(3,"Ajuste o seu plano","Em Mais › Configurações, coloque a sua escala, as horas de estudo de cada dia e a data da prova. O Hoje se monta a partir disso.")+
+  st(4,"Estude pelo Hoje","Siga a ordem do dia: 1º Revisões, 2º Questões, 3º Aula nova, 4º Lei seca. Use o cronômetro para registrar o tempo.")+
+  st(5,"Fale com o mentor","Em Mais › 💬 Mentoria você manda dúvidas e lê as mensagens, lembretes e sugestões. Quando chega algo novo, aparece um aviso no Hoje.")+
+  st(6,"Privacidade","Ninguém vê o seu progresso, só você e o mentor. Os outros alunos não veem nada seu.")+'</div></section>'+
+  '<section class="card stack"><h3 style="margin:0">Para o mentor</h3><div class="list">'+
+  st(1,"Libere quem pode entrar","Em Mais › 👥 Usuários e acesso, toque em Liberar ou Bloquear. Bloquear tira o acesso ao material na próxima abertura com internet.")+
+  st(2,"Acompanhe a evolução","Toque em 📊 no aluno para ver tópicos estudados, horas, questões, acerto e flashcards. Os números chegam quando o aluno sincroniza.")+
+  st(3,"Converse","Na mesma tela, mande Mensagem, Resposta de dúvida, Lembrete ou Sugestão. As dúvidas novas dos alunos aparecem com contagem na lista.")+
+  st(4,"Cuidados","Não passe o APK para alunos: ele leva o material aberto. Os cadernos abrem por links do Google Docs.")+'</div></section>'}
+const MENTOR_ACT={
+  stuOpen:el=>stuOpen(el.dataset.u),
+  msgSend:async el=>{const b=($("#msgB")||{}).value||"",k=($("#msgK")||{}).value||"msg",to=el.dataset.to||null;if(!richText(b).trim()&&!/<img/.test(b)){toast("Escreva a mensagem.");return}
+    el.disabled=true;try{const row={kind:k,body:b};if(to)row.to_user=to;const r=await supaReq("POST","azimute_msgs",row,{Prefer:"return=representation"});(S.msgs=S.msgs||[]).push(...(r||[Object.assign({id:uid(),from_user:myUid(),created_at:new Date().toISOString()},row)]));
+      const ta=$("#msgB");if(ta){ta.value="";ta.dataset.orig=""}toast("Enviado.");render()}catch(e){el.disabled=false;toast("Não consegui enviar: "+e.message)}},
+  msgOpen:()=>{S.maisSub=S.isMod?"mod":"mentoria";S.view="mais";render();window.scrollTo(0,0)},
+  tutOk:()=>{lsSet(LSK+"-tutok",1);render()}};
+Object.assign(ACT,MENTOR_ACT);
+function mentorBanner(){if(!supaOn()||window.__APP_DATA||!supaSess())return "";const n=msgUnread(),me=myUid();let h="";
+  if(n.length){const m=n[n.length-1],k=MK[m.kind]||MK.msg;h+='<section class="card stack" style="border-left:4px solid var(--accent);gap:6px"><div class="row between"><b>'+k[0]+' '+(S.isMod?n.length+' mensage'+(n.length>1?'ns':'m')+' nova'+(n.length>1?'s':'')+' de alunos':k[1]+' nova do mentor')+'</b><button class="btn sm pri" data-act="msgOpen">Abrir</button></div><div class="small">'+esc(richText(m.body).slice(0,160))+'</div></section>'}
+  if(!S.isMod&&!lsGet(LSK+"-tutok"))h+='<section class="card row between" style="gap:8px;flex-wrap:wrap"><div class="small grow">👋 Bem-vindo ao Azimute. Veja em 1 minuto como funciona a mentoria e como ajustar o plano à sua rotina.</div><button class="btn sm pri" data-act="mais" data-v="tutorial">Ver tutorial</button><button class="btn sm ghost" data-act="tutOk">Já vi</button></section>';
+  return h}
 
 async function boot(){
   let cached=null;try{if(LS&&LS.getItem(LSK+"-idb"))cached=await idbDo("readonly",st=>st.get("__docs"))}catch(e){}if(!cached)cached=lsGet(LSK);if(cached){S.docs=cached;(lsGet(LSK+"-dirty")||[]).forEach(k=>{if(k in cached)S.dirty[k]=true})}for(const k in S.docs)baseSet(k);
@@ -2565,6 +2630,7 @@ async function boot(){
   D.subjects.forEach(s=>{SUBJ[s.key]=s;BYSUB[s.key]=[]});
   D.topics.forEach(t=>{TOP[t.id]=t;BYSUB[t.s].push(t);if(t.x)(BYSESS[t.x]=BYSESS[t.x]||[]).push(t)});
   render();
+  if(supaSess()&&!window.__APP_DATA){msgLoad().then(render);setInterval(()=>{if(!document.hidden)msgLoad().then(()=>{const ae=document.activeElement;if((S.view==="hoje"||S.view==="mais")&&!(ae&&ae.closest&&ae.closest(".rEd,input,textarea")))render()})},180000)}
   if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)&&!AB){navigator.serviceWorker.register("sw.js").catch(()=>{});setTimeout(()=>{try{const lf=lsGet(CK)?"leis.enc":"leistxt.json";caches.match(lf).then(h=>{if(!h)fetch(lf).catch(()=>{})})}catch(e){}},20000);navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.t==="data-new")toast("Conteúdo novo baixado (cadernos, questões ou cartões). Ele aparece na próxima vez que você abrir o site.")})}
 }
 boot();

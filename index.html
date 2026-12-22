@@ -762,11 +762,28 @@ function hoursOf(date){
 function topicPerf(){const st=QA().length+"|"+today();if(S._tpf&&S._tpf.k===st)return S._tpf.m;const m={},T0=today(),lim=addD(T0,-60);for(const r of QA()){if(!r[3]||r[1]<lim||r[1]>=T0)continue;const o=m[r[3]]=m[r[3]]||{n:0,ok:0};o.n++;o.ok+=r[2]?1:0}S._tpf={k:st,m};return m}
 function perfFactor(id){const o=topicPerf()[id];if(!o||o.n<5)return 1;const a=o.ok/o.n;return a<0.5?0.5:a<0.7?0.75:1}
 function perfChip(id){const o=topicPerf()[id];if(!o||o.n<5)return "";const a=o.ok/o.n;return a<0.7?' <span class="chip warn" title="Revisão antecipada por causa do seu desempenho">reforço · '+Math.round(a*100)+'% de acerto</span>':''}
+/* pausa: as revisões contam só dias de estudo (dia passado sem nenhum registro, ou dia futuro sem horas, não conta) */
+function studiedPast(){const m=new Set(),add=d=>{if(d&&/^\d{4}-\d\d-\d\d$/.test(d))m.add(d)};
+  for(const id in PROG().t){const p=PROG().t[id];add(p.first);add(p.bd);add(p.bl);if(p.rev)for(const k in p.rev)add(p.rev[k])}
+  for(const r of QA())add(r[1]);for(const e of allLog())if(+e.min>0)add(e.date);for(const l of FCL())add(ds(new Date(l.t)));
+  try{for(const l of PEG())add(ds(new Date(l.ts)))}catch(e){}
+  const DD=DAYS();for(const d in DD){if(DD[d]&&DD[d].st)add(d)}return m}
+function stdCal(){const T=today(),DD=DAYS(),key=T+"|"+QA().length+"|"+allLog().length+"|"+FCL().length+"|"+(S.lastSync||0)+"|"+(S._stV||0)+"|"+Object.keys(PROG().t).length;
+  if(S._std&&S._std.k===key)return S._std;
+  let s0=T;for(const id in PROG().t){const f=PROG().t[id].first;if(f&&f<s0)s0=f}
+  const past=studiedPast(),n=diff(s0,T)+500,L=[],cum=new Int32Array(n);let c=0;
+  for(let i=0;i<n;i++){const d=addD(s0,i),o=DD[d]||{};let st;
+    if(o.ns)st=false;else if(d<T)st=past.has(d);else st=d===T||hoursOf(d)>0;
+    if(st){c++;L.push(i)}cum[i]=c}
+  return S._std={k:key,s0,L,cum,n}}
+function addStudy(d,g){if(CFG().revPause===false||g<=0)return addD(d,g);const C=stdCal(),i=diff(C.s0,d);if(i<0||i>=C.n)return addD(d,g);const t=C.cum[i]+g-1;
+  if(t<C.L.length)return addD(C.s0,C.L[t]);const last=C.L.length?C.L[C.L.length-1]:i;return addD(C.s0,last+(t-C.L.length+1))}
+function revStudyTog(d){const DD=DAYS(),o=DD[d]=Object.assign({},DD[d]),isSt=o.ns?false:(o.st||studiedPast().has(d));if(isSt){o.ns=1;delete o.st}else{o.st=1;delete o.ns}save("days");S._stV=(S._stV||0)+1;render()}
 function revLevels(id){
   const p=P(id);if(!p.first)return [];
   const c=CFG(),z=c.zerarAte,pf=perfFactor(id);
   let prev=p.first,prevIv=0,pend=false;
-  return c.iv.map((iv,i)=>{const k0=String(i+1),d0=(p.rev&&p.rev[k0])||null,gap=iv-prevIv,g2=(!pend&&!d0&&pf<1)?Math.max(1,Math.round(gap*pf)):gap;if(!d0)pend=true;const date=addD(prev,g2);const k=String(i+1);const done=(p.rev&&p.rev[k])||(z&&date<=z?"zerada":null);
+  return c.iv.map((iv,i)=>{const k0=String(i+1),d0=(p.rev&&p.rev[k0])||null,gap=iv-prevIv,g2=(!pend&&!d0&&pf<1)?Math.max(1,Math.round(gap*pf)):gap;if(!d0)pend=true;const date=addStudy(prev,g2);const k=String(i+1);const done=(p.rev&&p.rev[k])||(z&&date<=z?"zerada":null);
     prev=/^\d{4}-\d\d-\d\d$/.test(done||"")?done:date;prevIv=iv;return{k:i+1,date,done}});
 }
 function pendingRev(id){const L=revLevels(id);return L.find(l=>!l.done)||null}
@@ -899,6 +916,7 @@ function vDiaPassado(d){const QA0=QA().filter(r=>r[1]===d),ok=QA0.filter(r=>r[2]
   h+=tops.map(t=>{const p=P(t.id);return '<div class="item done"><input type="checkbox" class="ck" disabled checked><div class="grow"><div class="sj">'+esc(subName(t.s))+' · '+(p.first===d?'estudado':[p.bd===d?'doutrina':'',p.bl===d?'lei seca':''].filter(Boolean).join(' e '))+'</div><div class="t">'+esc(t.n+" "+t.t)+'</div></div></div>'}).join("");
   h+=revs.map(t=>'<div class="item done"><input type="checkbox" class="ck" disabled checked><div class="grow"><div class="sj" style="color:var(--rev)">'+esc(subName(t.s))+' · revisão</div><div class="t">'+esc(t.n+" "+t.t)+'</div></div></div>').join("");
   if(!tops.length&&!revs.length&&!QA0.length&&!dy.qm)h+='<p class="small muted">Nada registrado neste dia.</p>';
+  {const st=dy.ns?false:(dy.st||studiedPast().has(d));h+='<div class="item"><div class="grow"><div class="t">'+(st?'📚 Dia de estudo':'⏸️ Dia sem estudo: as revisões pausaram')+'</div><div class="small muted">'+(st?'Conta no espaçamento das revisões.':'As revisões que cairiam aqui andaram 1 dia para frente.')+'</div></div><button class="btn sm" data-act="revStudy" data-d="'+d+'">'+(st?'Não estudei':'Estudei')+'</button></div>'}
   return h+'</div></section></div>'}
 function qnCtl(){const qn=qNum(),c=CFG(),b=(f,v)=>'<div class="row" style="gap:4px;flex-wrap:nowrap;align-items:center"><button class="btn sm" data-act="qnAdj" data-f="'+f+'" data-d="-5" aria-label="Menos 5">−5</button><button class="btn sm" data-act="qnAdj" data-f="'+f+'" data-d="-1" aria-label="Menos 1">−1</button><input type="number" min="0" max="200" value="'+v+'" data-chg="qnSet" data-f="'+f+'" style="width:64px;text-align:center" aria-label="Quantidade"><button class="btn sm" data-act="qnAdj" data-f="'+f+'" data-d="1" aria-label="Mais 1">+1</button><button class="btn sm" data-act="qnAdj" data-f="'+f+'" data-d="5" aria-label="Mais 5">+5</button></div>';
   return '<div class="item"><div class="grow stack" style="gap:6px"><b class="small">Quantas questões hoje?</b><div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><span class="small">Por matéria</span>'+b("s",qn.s)+'<span class="small">Revisões</span>'+b("r",qn.r)+'</div><div class="small muted">'+(qn.dia?'Ajustado só para hoje (o padrão é '+c.qSess+' por matéria e '+c.qRev+' das revisões). ':'Este é o seu padrão diário. ')+'As questões já respondidas continuam na lista.</div><label class="f">Dificuldade preferida<select data-chg="qdDif"><option value="">Misturar (padrão)</option><option value="dificil"'+(c.qDif==="dificil"?' selected':'')+'>Mais difíceis primeiro</option><option value="media"'+(c.qDif==="media"?' selected':'')+'>Médias primeiro</option><option value="facil"'+(c.qDif==="facil"?' selected':'')+'>Mais fáceis primeiro</option></select></label><div class="small muted">Vale para as que você ainda não respondeu hoje e para os próximos dias.</div><div class="row" style="gap:6px">'+(qn.dia?'<button class="btn sm" data-act="qnPadrao">Usar sempre esta quantidade</button><button class="btn sm ghost" data-act="qnVolta">Voltar ao padrão hoje</button>':'')+'</div></div></div>'}
@@ -2107,7 +2125,7 @@ const ACT={
   qrCopy:()=>{const R=QED().r,m=new Map(qzAll().map(q=>[q.k,q]));const t="Reportes de questões erradas no app Azimute:\n\n"+Object.keys(R).filter(k=>!R[k].done).map(k=>{const q=m.get(k)||{e:"",alts:[]},r=R[k];return "Chave: "+k+"\nQuestão: "+q.e.slice(0,300)+"\nProblema: "+r.txt+(r.base?"\nBase legal: "+r.base:"")+(r.c!==undefined?"\nGabarito que eu acho certo: "+(q.alts.length>2?String.fromCharCode(65+r.c):q.alts[r.c]):"")}).join("\n\n");try{navigator.clipboard.writeText(t).then(()=>toast("Copiado. Cole no chat do projeto."),()=>toast("Não consegui copiar."))}catch(e){toast("Não consegui copiar.")}},
   qzSel:el=>{const z=S.qz;if(!z||z.pick!==null)return;const i=+el.dataset.i;z.sels=z.sels||{};z.sels[z.i]=i;const L=(z.cuts||{})[z.i];if(L&&L.includes(i))L.splice(L.indexOf(i),1);qzSheet()},
   qzCut:el=>{const z=S.qz;if(!z)return;z.cuts=z.cuts||{};const L=z.cuts[z.i]=z.cuts[z.i]||[],i=+el.dataset.i,j=L.indexOf(i);if(j<0)L.push(i);else L.splice(j,1);qzSheet()},
-  dayNav:el=>{S.dayOff=Math.min(0,+el.dataset.o);render();window.scrollTo(0,0)},
+  revStudy:el=>revStudyTog(el.dataset.d),dayNav:el=>{S.dayOff=Math.min(0,+el.dataset.o);render();window.scrollTo(0,0)},
   qzPast:el=>{const ks=((DAYS()[el.dataset.d]||{}).qs||{})[el.dataset.tag]||[],m=new Map(qzAll().map(q=>[q.k,q]));qzStart(ks.map(k=>m.get(k)).filter(Boolean),"Questões de "+fdy(el.dataset.d))},
   wkGo:el=>{const i=+el.dataset.i,T=today(),wk=addD(T,-6),seen=D.topics.filter(t=>t.c&&!t.dup&&P(t.id).first&&P(t.id).first>=wk&&P(t.id).first<=T);
     if(!seen.length&&i!==4){toast("Nenhum tópico estudado nos últimos 7 dias.");return}

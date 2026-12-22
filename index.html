@@ -775,9 +775,26 @@ function stdCal(){const T=today(),DD=DAYS(),key=T+"|"+QA().length+"|"+allLog().l
   for(let i=0;i<n;i++){const d=addD(s0,i),o=DD[d]||{};let st;
     if(o.ns)st=false;else if(d<T)st=past.has(d);else st=d===T||hoursOf(d)>0;
     if(st){c++;L.push(i)}cum[i]=c}
-  return S._std={k:key,s0,L,cum,n}}
+  return S._std={k:key,s0,L,cum,n,past}}
 function addStudy(d,g){if(CFG().revPause===false||g<=0)return addD(d,g);const C=stdCal(),i=diff(C.s0,d);if(i<0||i>=C.n)return addD(d,g);const t=C.cum[i]+g-1;
   if(t<C.L.length)return addD(C.s0,C.L[t]);const last=C.L.length?C.L[C.L.length-1]:i;return addD(C.s0,last+(t-C.L.length+1))}
+/* pausa dos itens com data gravada (flashcards, caderno de erros, correções): cada dia passado sem estudo empurra +1 dia o que estava correndo */
+const isStudied=d=>{const o=DAYS()[d]||{};if(o.ns)return false;return !!o.st||stdCal().past.has(d)};
+function pzShift(X,n){const Xc=n>0?X:addD(X,1),c0=new Date(Xc+"T00:00").getTime(),ms=n*864e5,ch={},run=(o,f,st)=>{if(o&&o[f]&&o[f]>=Xc&&(!st||st<Xc)){o[f]=addD(o[f],n);return 1}return 0},
+  fs=o=>{if(o&&o.fs){if(typeof o.fs.due==="number")o.fs.due+=n;if(o.fs.last_review)o.fs.last_review+=ms}};
+  const st=FC();for(const k in st){const o=st[k];if(!o||!o.reps)continue;const lt=o.lastT||(o.last?new Date(o.last+"T12:00").getTime():0);
+    const pz=()=>{o.pz=(o.pz||0)+n;if(!o.pz)delete o.pz;ch.fc=1};
+    if(o.dueT){if(o.dueT>=c0&&lt<c0){o.dueT+=ms;pz()}}else if(o.due&&o.due>=Xc&&lt<c0){o.due=addD(o.due,n);pz()}}
+  const R=FER();for(const k in R){const o=R[k];if(run(o,"nx",o&&(o.d0||o.date))){fs(o);ch.fc=1}}
+  const L=QE();for(const k in L){const o=L[k];if(run(o,"nx",o&&(o.d0||o.date))){fs(o);ch.qerr=1}}
+  for(const o of REC("erros"))if(!o.done&&run(o,"re",o.date))ch.erros=1;
+  for(const o of REC("corr"))if(o.rv&&run(o.rv,"due",o.date))ch.corr=1;
+  const F=FEY();for(const k in F){const o=F[k];if(o&&o.rv&&run(o.rv,"due",o.date))ch.fey=1}
+  for(const d in ch)save(d)}
+function pauseRun(){if(CFG().revPause===false||(S.db&&!S.lastSync))return;const T=today(),C=stdCal(),key=T+"|"+C.k;if(S._pzK===key)return;S._pzK=key;
+  const z=doc("pz");z.a=z.a||{};if(!z.s){z.s=addD(T,-14);save("pz")}let ch=0;
+  for(let d=z.s;d<T;d=addD(d,1)){const ns=!isStudied(d);if(ns&&!z.a[d]){pzShift(d,1);z.a[d]=1;ch=1}else if(!ns&&z.a[d]){pzShift(d,-1);delete z.a[d];ch=1}}
+  if(ch){save("pz");S._fcA=null}}
 function revStudyTog(d){const DD=DAYS(),o=DD[d]=Object.assign({},DD[d]),isSt=o.ns?false:(o.st||studiedPast().has(d));if(isSt){o.ns=1;delete o.st}else{o.st=1;delete o.ns}save("days");S._stV=(S._stV||0)+1;render()}
 function revLevels(id){
   const p=P(id);if(!p.first)return [];
@@ -916,7 +933,7 @@ function vDiaPassado(d){const QA0=QA().filter(r=>r[1]===d),ok=QA0.filter(r=>r[2]
   h+=tops.map(t=>{const p=P(t.id);return '<div class="item done"><input type="checkbox" class="ck" disabled checked><div class="grow"><div class="sj">'+esc(subName(t.s))+' · '+(p.first===d?'estudado':[p.bd===d?'doutrina':'',p.bl===d?'lei seca':''].filter(Boolean).join(' e '))+'</div><div class="t">'+esc(t.n+" "+t.t)+'</div></div></div>'}).join("");
   h+=revs.map(t=>'<div class="item done"><input type="checkbox" class="ck" disabled checked><div class="grow"><div class="sj" style="color:var(--rev)">'+esc(subName(t.s))+' · revisão</div><div class="t">'+esc(t.n+" "+t.t)+'</div></div></div>').join("");
   if(!tops.length&&!revs.length&&!QA0.length&&!dy.qm)h+='<p class="small muted">Nada registrado neste dia.</p>';
-  {const st=dy.ns?false:(dy.st||studiedPast().has(d));h+='<div class="item"><div class="grow"><div class="t">'+(st?'📚 Dia de estudo':'⏸️ Dia sem estudo: as revisões pausaram')+'</div><div class="small muted">'+(st?'Conta no espaçamento das revisões.':'As revisões que cairiam aqui andaram 1 dia para frente.')+'</div></div><button class="btn sm" data-act="revStudy" data-d="'+d+'">'+(st?'Não estudei':'Estudei')+'</button></div>'}
+  {const st=dy.ns?false:(dy.st||studiedPast().has(d));h+='<div class="item"><div class="grow"><div class="t">'+(st?'📚 Dia de estudo':'⏸️ Dia sem estudo: as revisões pausaram')+'</div><div class="small muted">'+(st?'Conta no espaçamento das revisões.':'Revisões, flashcards e caderno de erros andaram 1 dia para frente.')+'</div></div><button class="btn sm" data-act="revStudy" data-d="'+d+'">'+(st?'Não estudei':'Estudei')+'</button></div>'}
   return h+'</div></section></div>'}
 function qnCtl(){const qn=qNum(),c=CFG(),b=(f,v)=>'<div class="row" style="gap:4px;flex-wrap:nowrap;align-items:center"><button class="btn sm" data-act="qnAdj" data-f="'+f+'" data-d="-5" aria-label="Menos 5">−5</button><button class="btn sm" data-act="qnAdj" data-f="'+f+'" data-d="-1" aria-label="Menos 1">−1</button><input type="number" min="0" max="200" value="'+v+'" data-chg="qnSet" data-f="'+f+'" style="width:64px;text-align:center" aria-label="Quantidade"><button class="btn sm" data-act="qnAdj" data-f="'+f+'" data-d="1" aria-label="Mais 1">+1</button><button class="btn sm" data-act="qnAdj" data-f="'+f+'" data-d="5" aria-label="Mais 5">+5</button></div>';
   return '<div class="item"><div class="grow stack" style="gap:6px"><b class="small">Quantas questões hoje?</b><div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><span class="small">Por matéria</span>'+b("s",qn.s)+'<span class="small">Revisões</span>'+b("r",qn.r)+'</div><div class="small muted">'+(qn.dia?'Ajustado só para hoje (o padrão é '+c.qSess+' por matéria e '+c.qRev+' das revisões). ':'Este é o seu padrão diário. ')+'As questões já respondidas continuam na lista.</div><label class="f">Dificuldade preferida<select data-chg="qdDif"><option value="">Misturar (padrão)</option><option value="dificil"'+(c.qDif==="dificil"?' selected':'')+'>Mais difíceis primeiro</option><option value="media"'+(c.qDif==="media"?' selected':'')+'>Médias primeiro</option><option value="facil"'+(c.qDif==="facil"?' selected':'')+'>Mais fáceis primeiro</option></select></label><div class="small muted">Vale para as que você ainda não respondeu hoje e para os próximos dias.</div><div class="row" style="gap:6px">'+(qn.dia?'<button class="btn sm" data-act="qnPadrao">Usar sempre esta quantidade</button><button class="btn sm ghost" data-act="qnVolta">Voltar ao padrão hoje</button>':'')+'</div></div></div>'}
@@ -1329,7 +1346,7 @@ function FCP(){const c=CFG();return Object.assign({},SRS.DEFAULT_PRESET,{new_car
 function fcToday(){return SRS.dayToISO(SRS.logicalDay(Date.now(),FCP()))}
 const FSTATE={new:"NEW",lrn:"LEARNING",rev:"REVIEW",rlrn:"RELEARNING"},FQ={NEW:"new",LEARNING:"lrn",REVIEW:"rev",RELEARNING:"rlrn"};
 /* adaptador: estado guardado no app (doc "fc") <-> Card do motor (SRS) */
-function fcToEng(k,o){if(!o||!o.reps)return SRS.newCard(k,k,"");const st=FSTATE[o.q]||"REVIEW",lr=st==="LEARNING"||st==="RELEARNING";return {id:k,note_id:k,deck_id:"",state:st,step_index:o.step||0,due:lr?(o.dueT||Date.now()):SRS.isoToDay(o.due||fcToday()),interval:o.iv||0,stability:o.s||(o.iv>0?o.iv:0),difficulty:o.d||(o.iv>0?5:0),ease:o.ease||0,reps:o.reps||0,lapses:o.lapses||0,last_review:o.lastT||(o.last?new Date(o.last+"T12:00").getTime():null)}}
+function fcToEng(k,o){if(!o||!o.reps)return SRS.newCard(k,k,"");const st=FSTATE[o.q]||"REVIEW",lr=st==="LEARNING"||st==="RELEARNING";return {id:k,note_id:k,deck_id:"",state:st,step_index:o.step||0,due:lr?(o.dueT||Date.now()):SRS.isoToDay(o.due||fcToday()),interval:o.iv||0,stability:o.s||(o.iv>0?o.iv:0),difficulty:o.d||(o.iv>0?5:0),ease:o.ease||0,reps:o.reps||0,lapses:o.lapses||0,last_review:(o.lastT||(o.last?new Date(o.last+"T12:00").getTime():0))+(o.pz||0)*864e5||null}}
 function fcFromEng(c,old){const P=FCP(),lr=c.state==="LEARNING"||c.state==="RELEARNING",o={q:FQ[c.state],step:c.step_index,iv:c.interval,s:+c.stability.toFixed(4),d:+c.difficulty.toFixed(4),reps:c.reps,lapses:c.lapses,lastT:c.last_review,ease:c.ease||(old&&old.ease)||undefined,last:SRS.dayToISO(SRS.logicalDay(c.last_review,P)),first:(old&&old.first)||fcToday(),ts:c.last_review};if(lr){o.dueT=c.due;o.due=SRS.dayToISO(SRS.logicalDay(c.due,P))}else o.due=SRS.dayToISO(c.due);return o}
 function fcPrev(o,k){return SRS.previewIntervals(fcToEng(k,o),FCP(),Date.now())}
 const FCL=()=>{const d=doc("fclog");d.l=d.l||[];return d.l};
@@ -2519,6 +2536,7 @@ new MutationObserver(()=>{clearTimeout(S.rxT);S.rxT=setTimeout(()=>richify(docum
 function render(){
   document.documentElement.classList.toggle("navOff",!!lsGet(LSK+"-navOff"));try{themeApply()}catch(e){}
   if(!D){if(S.gate)renderGate();return}
+  try{pauseRun()}catch(e){console.warn("pausa",e)}
   if(S.dbState==="login"){$("#main").innerHTML=vLogin();return}
   computePlan();renderTabs();try{const T=today(),n=(fcQueue(null)||[]).filter(c=>fcWaitMs(FC()[c.k])<=0).length+errDueQ().length+errDueF().length+errRecDue().filter(e=>!e.qk).length,el=$("#dueTxt");if(el)el.textContent=n?String(n):""}catch(e){}
   const f={hoje:vHoje,plano:vPlano,materias:vMaterias,cadernos:vCadernos,cards:vCards,revisoes:vRevisoes,qdia:vQdia,pg:vPg,fichas:vFichas,registro:vRegistro,mais:vMais}[S.view]||vHoje;

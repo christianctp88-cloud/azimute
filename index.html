@@ -1407,7 +1407,16 @@ function qErrNx(e){if(!e)return null;if(e.nx)return e.nx;if(e.fim||e.ok)return n
 function erroSRApply(x,g){const T=today(),sr=Object.assign({iv:0,ease:2.5,reps:0},x.sr);if(g){sr.iv=sr.reps?Math.round(Math.max(sr.iv,1)*sr.ease):3;sr.reps++;if(sr.iv>=60){x.done=T;toast("Parabéns! Esse erro foi superado e saiu da fila.")}else toast("Boa! Próximo reestudo em "+sr.iv+" dias.")}else{sr.iv=1;sr.reps=0;sr.ease=Math.max(1.3,sr.ease-.2);toast("Volta amanhã. Releia o fundamento.")}x.sr=sr;if(!x.done)x.re=addD(T,sr.iv);}
 function errRecDue(){const T=today();return REC("erros").filter(e=>!e.done&&e.re&&e.re<=T)}
 function errDueQ(){const T=today(),L=QE(),rd=new Set(errRecDue().filter(e=>e.qk).map(e=>e.qk)),seen=new Set();return qzAll().filter(q=>{if(seen.has(q.k))return false;const n=qErrNx(L[q.k]),ok=(n&&n<=T)||rd.has(q.k);if(ok)seen.add(q.k);return ok}).sort((a,b)=>(qErrNx(L[a.k])||T).localeCompare(qErrNx(L[b.k])||T))}
-function errDueF(){const T=today(),r=FER();return fcAll().filter(c=>r[c.k]&&r[c.k].nx&&r[c.k].nx<=T)}
+function fcSeenToday(k){const o=FC()[k],P=FCP();return !!(o&&o.lastT&&SRS.logicalDay(o.lastT,P)===SRS.logicalDay(Date.now(),P))}
+function fcIsDue(o){return o.dueT?o.dueT<=Date.now():(o.due||"")<=fcToday()}
+function errDueF(){const T=today(),r=FER();return fcAll().filter(c=>r[c.k]&&r[c.k].nx&&r[c.k].nx<=T&&!fcSeenToday(c.k))} // cartão já feito hoje não volta no mesmo dia
+/* conserto (1x): cartões que foram respondidos de novo no mesmo dia, já em revisão, ganharam intervalo multiplicado; volta ao resultado da 1ª resposta do dia */
+function fcFixSameDay(){const d=FCD();if(d.fx1)return 0;const P=FCP(),st=FC(),by={};for(const l of FCL())(by[l.k]=by[l.k]||[]).push(l);let n=0;const dl={1:-.2,2:-.15,3:0,4:.15};
+  for(const k in by){const o=st[k];if(!o||o.dueT)continue;const L=by[k].sort((a,b)=>a.t-b.t),last=L[L.length-1],day=SRS.logicalDay(last.t,P),D=L.filter(l=>SRS.logicalDay(l.t,P)===day);
+    const i=D.findIndex((l,j)=>j>0&&l.sb==="REVIEW"&&l.g>=2&&D.slice(0,j).some(x=>x.ia>=1));if(i<0)continue;const prev=D[i-1],bad=D.slice(i);if(bad.some(l=>l.g===1))continue;if(!(prev.ia>=1)||!(last.ia>prev.ia))continue;
+    o.iv=prev.ia;o.due=SRS.dayToISO(day+prev.ia);o.lastT=prev.t;o.ts=prev.t;o.last=SRS.dayToISO(day);if(o.ease)o.ease=Math.max(1.3,+(o.ease-bad.reduce((a,l)=>a+(dl[l.g]||0),0)).toFixed(2));if(prev.s)o.s=prev.s;delete o.pz;n++}
+  d.fx1=Date.now();save("fc");return n}
+
 function errCard(){const q=errDueQ().length,f=errDueF().length;if(!q&&!f)return "";return '<div class="item" style="border-left:4px solid var(--bad);padding-left:8px"><div class="grow"><b>📕 Caderno de erros</b><div class="small muted">'+(q?q+' quest'+(q>1?'ões':'ão'):'')+(q&&f?' e ':'')+(f?f+' flashcard'+(f>1?'s':''):'')+' que você errou para rever hoje. Abra para refazer e rever a matéria (doutrina e lei seca) de cada assunto.</div></div><button class="btn sm pri" data-act="errHub">Abrir</button></div>'}
 function revAuto(){try{const T=today(),revs=dueList().filter(x=>x.late>=0);if(!revs.length)return 0;const st=FC(),dq=new Set((fcQueue(null)||[]).map(c=>c.k)),all=fcAll();let n=0;
   revs.forEach(x=>{const cs=all.filter(c=>c.id===x.t.id);if(!cs.length)return;if(cs.some(c=>dq.has(c.k)))return;if(!cs.some(c=>st[c.k]&&st[c.k].last===T))return;markRev(x.t.id);n++});return n}catch(e){return 0}}
@@ -2127,7 +2136,7 @@ const ACT={
   fcHome:()=>{S.fcFlt=null;S.fcTreino=0;S.view="hoje";S.pgH="";render();window.scrollTo(0,0)},
   fcFlip:()=>{const el=$("#fcCard");S.fcShow=!S.fcShow;if(el){el.classList.toggle("on",S.fcShow);clearTimeout(S.fcFT);S.fcFT=setTimeout(()=>{fcSheet();const n=$("#fcCard");n&&n.focus({preventScroll:true})},S.fcShow?430:0)}else fcSheet()},
   fcG:el=>{const k=el.dataset.k,p=FC()[k],g=+el.dataset.g,r0=FER()[k];if(!S.fcHist)fcReset0();S.fcHist.push({k,g,prev:p?JSON.parse(JSON.stringify(p)):null,prevR:r0?JSON.parse(JSON.stringify(r0)):null});
-    {const R=FER();if(g===0)R[k]=errMiss(R[k]);else if(S.fcFlt&&S.fcFlt.err&&R[k])R[k]=errHit(R[k]);}if(S.fcFront===k)S.fcFront=null;S.fcSkip=(S.fcSkip||[]).filter(x=>x!==k);const tr=S.fcTreino;if(!tr)fcGrade(k,+el.dataset.g);S.fcTreino=tr;S.fcShow=false;if(revAuto())toast("Revisão concluída e riscada no Hoje.");fcSheet();softRender()},
+    {const R=FER();if(g===0)R[k]=errMiss(R[k]);else if(S.fcFlt&&S.fcFlt.err&&R[k])R[k]=errHit(R[k]);}if(S.fcFront===k)S.fcFront=null;S.fcSkip=(S.fcSkip||[]).filter(x=>x!==k);const tr=S.fcTreino,again=p&&p.reps&&!p.dueT&&fcSeenToday(k)&&!fcIsDue(p);if(!tr&&!again)fcGrade(k,+el.dataset.g);if(again&&!tr)toast("Cartão já revisado hoje: o intervalo não muda.");S.fcTreino=tr;S.fcShow=false;if(revAuto())toast("Revisão concluída e riscada no Hoje.");fcSheet();softRender()},
   fcEditOpen:el=>{S.fcEdit=el.dataset.k;fcSheet()},fcCancel:()=>{S.fcEdit=null;fcSheet()},
   fcSave:el=>{const f=$("#fcF").value.trim(),v=$("#fcV").value.trim();if(!f||!v){toast("Preencha frente e verso.");return}const k0=el.dataset.k;if(k0.startsWith("u-")){const u=FCU().find(x=>"u-"+x.id===k0);if(u){u.f=f;u.v=v;u.ts=Date.now()}save("fcu")}else{FCD().e[k0]={f,v};save("fc")}S.fcEdit=null;toast("Cartão salvo.");fcSheet()},
   fcReset:el=>{delete FCD().e[el.dataset.k];save("fc");S.fcEdit=null;fcSheet()},
@@ -2541,6 +2550,7 @@ function render(){
   document.documentElement.classList.toggle("navOff",!!lsGet(LSK+"-navOff"));try{themeApply()}catch(e){}
   if(!D){if(S.gate)renderGate();return}
   try{pauseRun()}catch(e){console.warn("pausa",e)}
+  try{if(!(S.db&&!S.lastSync)&&fcFixSameDay())S._fcA=null}catch(e){console.warn("fcfix",e)}
   if(S.dbState==="login"){$("#main").innerHTML=vLogin();return}
   computePlan();renderTabs();try{const T=today(),n=(fcQueue(null)||[]).filter(c=>fcWaitMs(FC()[c.k])<=0).length+errDueQ().length+errDueF().length+errRecDue().filter(e=>!e.qk).length,el=$("#dueTxt");if(el)el.textContent=n?String(n):""}catch(e){}
   const f={hoje:vHoje,plano:vPlano,materias:vMaterias,cadernos:vCadernos,cards:vCards,revisoes:vRevisoes,qdia:vQdia,pg:vPg,fichas:vFichas,registro:vRegistro,mais:vMais}[S.view]||vHoje;

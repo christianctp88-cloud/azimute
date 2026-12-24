@@ -2559,7 +2559,8 @@ function flushAll(){for(const k in S.dirty)if(S.dirty[k]){clearTimeout(saveT[k])
    que só devolve a chave para quem está aprovado em azimute_members. O progresso de cada um continua em azimute_docs (só o dono lê). */
 const CK=LSK+"-ck";
 function jwtSub(at){try{return JSON.parse(atob(at.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).sub}catch(e){return null}}
-async function encGet(url,kb64){const r=await fetch(url);if(!r.ok)throw Object.assign(new Error("arquivo "+r.status),{st:r.status});const buf=new Uint8Array(await r.arrayBuffer());
+async function encGet(url,kb64){let buf;try{const r=await fetch(url,{cache:"no-cache"});if(!r.ok)throw Object.assign(new Error("arquivo "+r.status),{st:r.status});buf=new Uint8Array(await r.arrayBuffer());try{await idbDo("readwrite",st=>st.put(buf,"__enc:"+url))}catch(e){}}catch(e){let c=null;try{c=await idbDo("readonly",st=>st.get("__enc:"+url))}catch(_){}if(!c)throw e;buf=new Uint8Array(c)} // cópia cifrada guardada no aparelho: abre sem internet (APK e navegador sem service worker)
+
   const k=await crypto.subtle.importKey("raw",Uint8Array.from(atob(kb64),c=>c.charCodeAt(0)),"AES-GCM",false,["decrypt"]);
   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:buf.slice(0,12)},k,buf.slice(12));
   return JSON.parse(await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text())}
@@ -2666,7 +2667,7 @@ async function boot(){
   let cached=null;try{if(LS&&LS.getItem(LSK+"-idb"))cached=await idbDo("readonly",st=>st.get("__docs"))}catch(e){}if(!cached)cached=lsGet(LSK);if(cached){S.docs=cached;(lsGet(LSK+"-dirty")||[]).forEach(k=>{if(k in cached)S.dirty[k]=true})}for(const k in S.docs)baseSet(k);
   const ui=lsGet(LSK+"-ui");if(ui&&ui.view)S.view=ui.view;
   connectDb();
-  try{D=await loadData()}catch(e){D=null;S.gate="err";S.gateErr=e.message}if(!D){renderGate();return}
+  try{D=await loadData()}catch(e){D=null;S.gate="err";S.gateErr=e.message;if(AB&&location.protocol==="file:"&&!window.__APP_DATA){location.href="app.html";return}} /* APK sem internet e sem cópia: abre a versão embutida */if(!D){renderGate();return}
   D.subjects.forEach(s=>{SUBJ[s.key]=s;BYSUB[s.key]=[]});
   D.topics.forEach(t=>{TOP[t.id]=t;BYSUB[t.s].push(t);if(t.x)(BYSESS[t.x]=BYSESS[t.x]||[]).push(t)});
   render();

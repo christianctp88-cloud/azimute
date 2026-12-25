@@ -168,6 +168,7 @@ mark.mpen{background:transparent;color:var(--q);font-weight:700}
 .scrim{position:fixed;inset:0;background:rgb(0 0 0/.42);z-index:40;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--bg);width:100%;max-width:640px;max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px max(16px,env(safe-area-inset-left,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-right,0px))}
 @media (min-width:720px){.scrim{align-items:center}.sheet{border-radius:16px}}
+.cadV{position:fixed;inset:0;z-index:60;background:#fff;display:flex;flex-direction:column}.cadH{padding:8px 12px;border-bottom:1px solid #ddd;gap:8px;background:var(--bg)}.cadF{flex:1;border:0;width:100%;background:#fff}
 .timerbig{font-family:var(--mono);font-size:3.2rem;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:.02em}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;z-index:60;font-size:.9rem;max-width:calc(100% - 32px)}
 .banner{border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:.82rem;color:var(--muted)}
@@ -1749,7 +1750,7 @@ function vCadernos(){const sk=S.cadSub||D.subjects[0].key,q=norm(S.cadQ||"").tri
 function cadTopicSheet(id){const t=TOP[id],m=CAD(id),n=NOTAS()[id]||{};
   openSheet('<div class="stack"><div class="row between"><div class="small muted">'+esc(subName(t.s))+(m.sessao?' · Sessão '+m.sessao:'')+'</div><button class="btn sm ghost" data-act="closeSheet">Fechar</button></div><h3 style="margin:0">'+esc(t.n+" "+t.t)+'</h3>'+
   '<div class="row" style="gap:8px;flex-wrap:wrap">'+(m.aula?'<a class="btn pri" target="_blank" rel="noopener" href="'+esc(m.aula)+'">📘 Abrir a aula</a>':'')+(m.revisao?'<a class="btn" target="_blank" rel="noopener" href="'+esc(m.revisao)+'">🔁 Abrir a revisão</a>':'')+(!m.aula&&!m.revisao?'<span class="small muted">O caderno deste assunto ainda está sendo preparado.</span>':'')+'</div>'+
-  (m.aula?'<p class="small muted" style="margin:0">A aula abre no Google Docs da sua conta: dá para escrever direto nela (caixa "Minhas notas" no fim).</p>':'')+
+  (m.aula?'<p class="small muted" style="margin:0">'+(isStu()?'A aula abre aqui mesmo, no Azimute. Escreva as suas anotações na caixa abaixo.':'A aula abre no Google Docs da sua conta: dá para escrever direto nela (caixa "Minhas notas" no fim).')+'</p>':'')+
   (topicArts(t)?'<div class="small">⚖️ Lei seca: '+esc(topicArts(t))+'</div>':'')+
   '<label class="f wide"><b>📝 Minhas anotações deste assunto</b><textarea id="cadNota" rows="9" placeholder="Ex.: questão do TEC que errei, pegadinha da banca, jurisprudência nova, artigo que caiu…">'+esc(n.txt||"")+'</textarea></label>'+
   '<div class="row"><button class="btn pri" data-act="cadNotaSave" data-id="'+esc(id)+'">Salvar anotação</button>'+(n.date?'<span class="small muted">salva em '+fdy(n.date)+'</span>':'')+'</div></div>')}
@@ -2687,6 +2688,17 @@ function mentorBanner(){if(!supaOn()||window.__APP_DATA||!supaSess())return "";c
   if(n.length){const m=n[n.length-1],k=MK[m.kind]||MK.msg;h+='<section class="card stack" style="border-left:4px solid var(--accent);gap:6px"><div class="row between"><b>'+k[0]+' '+(S.isMod?n.length+' mensage'+(n.length>1?'ns':'m')+' nova'+(n.length>1?'s':'')+' de alunos':k[1]+' nova do mentor')+'</b><button class="btn sm pri" data-act="msgOpen">Abrir</button></div><div class="small">'+esc(richText(m.body).slice(0,160))+'</div></section>'}
   if(!S.isMod&&!CFG().tutOk)h+='<section class="card row between" style="gap:8px;flex-wrap:wrap"><div class="small grow">👋 Bem-vindo ao Azimute. Veja em 1 minuto como funciona a mentoria e como ajustar o plano à sua rotina.</div><button class="btn sm pri" data-act="mais" data-v="tutorial">Ver tutorial</button></section>';
   return h}
+
+/* aulas dentro do site (alunos): cadernos cifrados em cad/<sha256(url)[:16]>.enc, mesma chave do material */
+async function cadOpen(url){const k=lsGet(CK);if(!k){window.open(url,"_blank","noopener");return}
+  $("#layer").innerHTML='<div class="cadV"><div class="row between cadH"><b>📘 Caderno</b><button class="btn sm" data-act="closeSheet">✕ Fechar</button></div><div class="skel" style="height:60vh;margin:12px"></div></div>';
+  try{const b=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(url))),h=[...b.slice(0,8)].map(x=>x.toString(16).padStart(2,"0")).join("");
+    const o=await encGet("cad/"+h+".enc",k),L=$("#layer");if(!L.querySelector(".cadV"))return;
+    const t=(o.h.match(/<title>([^<]*)<\/title>/i)||[])[1]||"Caderno",css='<style>body{max-width:760px;margin:0 auto;padding:12px 14px 40px;font-size:16px;line-height:1.55;word-wrap:break-word}table{display:block;overflow-x:auto}</style>';
+    L.innerHTML='<div class="cadV"><div class="row between cadH"><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(t)+'</b><button class="btn sm" data-act="closeSheet">✕ Fechar</button></div><iframe class="cadF" sandbox="" title="'+esc(t)+'"></iframe></div>';
+    L.querySelector(".cadF").srcdoc=o.h.replace(/<\/head>/i,css+"</head>")}
+  catch(e){$("#layer").innerHTML="";toast(navigator.onLine?"Não consegui abrir este caderno.":"Sem internet e este caderno ainda não foi aberto neste aparelho.")}}
+document.addEventListener("click",ev=>{const a=ev.target.closest&&ev.target.closest('a[href*="docs.google.com/document/"]');if(!a||!isStu())return;ev.preventDefault();ev.stopPropagation();cadOpen(a.href)},true);
 
 /* questionário de entrada do aluno (conta própria; nada herdado do mentor) */
 const isStu=()=>supaOn()&&!gateLocal()&&!window.__APP_DATA&&!!supaSess()&&!S.isMod;

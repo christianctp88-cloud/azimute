@@ -1416,11 +1416,14 @@ function qEditSheet(k,mode){const q=qzAll().find(x=>x.k===k);if(!q)return;const 
 /* revisão espaçada dos erros: volta em 2, 7, 15, 30, 60 e 120 dias */
 function ivGap(lv){const iv=CFG().iv;return lv<=0?iv[0]:(iv[lv]-iv[lv-1])}
 function qPreset(){return Object.assign({},FCP(),{learning_steps:[],relearning_steps:[]})}
-function errMiss(o){o=o||{};const T=today(),r=SRS.scheduleCard(o.fs||SRS.newCard("q","q",""),qPreset(),1,Date.now());delete o.fim;delete o.ok;delete o.pzd;o.pzs=T;return Object.assign(o,{d0:T,lv:0,fs:r.card,nx:SRS.dayToISO(r.card.due)})}
-function errHit(o,g){delete o.pzd;o.pzs=today();if(!o.fs){const iv=CFG().iv,lv=(o.lv||0)+1;if(lv>=iv.length){delete o.nx;o.fim=today();return o}o.lv=lv;o.nx=addD(today(),ivGap(lv));return o}const r=SRS.scheduleCard(o.fs,qPreset(),g||3,Date.now());o.fs=r.card;o.lv=(o.lv||0)+1;if(r.card.interval>120){delete o.nx;o.fim=today();return o}o.nx=SRS.dayToISO(r.card.due);return o}
+/* questões erradas: espaçamento fixo pedido pelo Christian, contado a partir do erro: 2, 7, 14, 30, 60 e 120 dias. Errou de novo, recomeça em 2. */
+const ERR_IV=[2,7,14,30,60,120],errGap=lv=>lv<=0?ERR_IV[0]:ERR_IV[lv]-ERR_IV[lv-1];
+function errMig(){const d=doc("qerr");if(d.v3)return;const L=QE(),T=today();for(const k in L){const o=L[k];if(!o||!o.fs)continue;delete o.fs;o.lv=Math.min(o.lv||0,ERR_IV.length-1);if(o.nx&&o.nx>addD(T,errGap(o.lv)))o.nx=addD(T,errGap(o.lv))}d.v3=Date.now();save("qerr")}
+function errMiss(o){o=o||{};const T=today();delete o.fim;delete o.ok;delete o.pzd;delete o.fs;o.pzs=T;return Object.assign(o,{d0:T,lv:0,nx:addD(T,errGap(0))})}
+function errHit(o,g){delete o.pzd;delete o.fs;o.pzs=today();const lv=Math.min((o.lv||0),ERR_IV.length-1)+1;if(lv>=ERR_IV.length){delete o.nx;o.fim=today();return o}o.lv=lv;o.nx=addD(today(),errGap(lv));return o}
 const FER=()=>{const d=FCD();d.r=d.r||{};return d.r};
-function qErrNx(e){if(!e)return null;if(e.nx)return e.nx;if(e.fim||e.ok)return null;return addD(e.date||today(),ivGap(0))}
-function erroSRApply(x,g){const T=today(),sr=Object.assign({iv:0,ease:2.5,reps:0},x.sr);if(g){sr.iv=sr.reps?Math.round(Math.max(sr.iv,1)*sr.ease):3;sr.reps++;if(sr.iv>=60){x.done=T;toast("Parabéns! Esse erro foi superado e saiu da fila.")}else toast("Boa! Próximo reestudo em "+sr.iv+" dias.")}else{sr.iv=1;sr.reps=0;sr.ease=Math.max(1.3,sr.ease-.2);toast("Volta amanhã. Releia o fundamento.")}x.sr=sr;delete x.pzd;x.pzs=T;if(!x.done)x.re=addD(T,sr.iv);}
+function qErrNx(e){if(!e)return null;if(e.nx)return e.nx;if(e.fim||e.ok)return null;return addD(e.date||today(),errGap(0))}
+function erroSRApply(x,g){const T=today(),o=x.sr||{},sr={lv:typeof o.lv==="number"?o.lv:Math.min(o.reps||0,ERR_IV.length-1),reps:o.reps||0};if(g){sr.lv++;sr.reps++;if(sr.lv>=ERR_IV.length){x.done=T;toast("Parabéns! Esse erro foi superado e saiu da fila.")}else toast("Boa! Próximo reestudo em "+errGap(sr.lv)+" dias.")}else{sr.lv=0;sr.reps=0;toast("Volta em "+errGap(0)+" dias. Releia o fundamento.")}sr.iv=errGap(sr.lv);x.sr=sr;delete x.pzd;x.pzs=T;if(!x.done)x.re=addD(T,sr.iv);}
 function errRecDue(){const T=today();return REC("erros").filter(e=>!e.done&&e.re&&e.re<=T)}
 function errDueQ(){const T=today(),L=QE(),rd=new Set(errRecDue().filter(e=>e.qk).map(e=>e.qk)),seen=new Set();return qzAll().filter(q=>{if(seen.has(q.k))return false;const n=qErrNx(L[q.k]),ok=(n&&n<=T)||rd.has(q.k);if(ok)seen.add(q.k);return ok}).sort((a,b)=>(qErrNx(L[a.k])||T).localeCompare(qErrNx(L[b.k])||T))}
 /* conserto (1x): intervalos inflados. Com histórico: refaz o cartão resposta por resposta pelo agendador atual (respostas repetidas no mesmo dia não contam). Sem histórico (respondido antes de existir o registro): o intervalo não pode passar do tempo desde a 1ª vez que o cartão apareceu (mínimo 4 d). */
@@ -1439,7 +1442,7 @@ function fcParseSteps(v){const L=[];for(const t of String(v).replace(/,/g," ").t
 function fcMinTxt(n){return n%10080===0?n/10080+"sem":n%1440===0?n/1440+"d":n%60===0?n/60+"h":n+"min"}
 function fcIsDue(o){return o.dueT?o.dueT<=Date.now():(o.due||"")<=fcToday()&&!(o.dueX>Date.now())}
 const fcRevDue=(o,T)=>!!o&&o.due<=T&&!(o.dueX>Date.now()); // revisão vence na hora exata do prazo (dueX) quando "Prazo exato" está ligado
-function errDueF(){const T=today(),r=FER();return fcAll().filter(c=>r[c.k]&&r[c.k].nx&&r[c.k].nx<=T&&!fcSeenToday(c.k))} // cartão já feito hoje não volta no mesmo dia
+function errDueF(){return []} // flashcard errado volta só dentro da sessão (reaprendizado); não há bloco separado // cartão já feito hoje não volta no mesmo dia
 /* conserto (1x): cartões que foram respondidos de novo no mesmo dia, já em revisão, ganharam intervalo multiplicado; volta ao resultado da 1ª resposta do dia */
 function fcFixSameDay(){const d=FCD();if(d.fx1)return 0;const P=FCP(),st=FC(),by={};for(const l of FCL())(by[l.k]=by[l.k]||[]).push(l);let n=0;const dl={1:-.2,2:-.15,3:0,4:.15};
   for(const k in by){const o=st[k];if(!o||o.dueT)continue;const L=by[k].sort((a,b)=>a.t-b.t),last=L[L.length-1],day=SRS.logicalDay(last.t,P),D=L.filter(l=>SRS.logicalDay(l.t,P)===day);
@@ -2166,7 +2169,7 @@ const ACT={
   fcHome:()=>{S.fcFlt=null;S.fcTreino=0;S.view="hoje";S.pgH="";render();window.scrollTo(0,0)},
   fcFlip:()=>{const el=$("#fcCard");S.fcShow=!S.fcShow;if(el){el.classList.toggle("on",S.fcShow);clearTimeout(S.fcFT);S.fcFT=setTimeout(()=>{fcSheet();const n=$("#fcCard");n&&n.focus({preventScroll:true})},S.fcShow?430:0)}else fcSheet()},
   fcG:el=>{const k=el.dataset.k,p=FC()[k],g=+el.dataset.g,r0=FER()[k];if(!S.fcHist)fcReset0();S.fcHist.push({k,g,prev:p?JSON.parse(JSON.stringify(p)):null,prevR:r0?JSON.parse(JSON.stringify(r0)):null});
-    {const R=FER();if(g===0)R[k]=errMiss(R[k]);else if(S.fcFlt&&S.fcFlt.err&&R[k])R[k]=errHit(R[k]);}if(S.fcFront===k)S.fcFront=null;S.fcSkip=(S.fcSkip||[]).filter(x=>x!==k);const tr=S.fcTreino,again=p&&p.reps&&!p.dueT&&fcSeenToday(k)&&!fcIsDue(p);if(!tr&&!again)fcGrade(k,+el.dataset.g);if(again&&!tr)toast("Cartão já revisado hoje: o intervalo não muda.");S.fcTreino=tr;S.fcShow=false;if(revAuto())toast("Revisão concluída e riscada no Hoje.");fcSheet();softRender()},
+    if(S.fcFront===k)S.fcFront=null;S.fcSkip=(S.fcSkip||[]).filter(x=>x!==k);const tr=S.fcTreino,again=p&&p.reps&&!p.dueT&&fcSeenToday(k)&&!fcIsDue(p);if(!tr&&!again)fcGrade(k,+el.dataset.g);if(again&&!tr)toast("Cartão já revisado hoje: o intervalo não muda.");S.fcTreino=tr;S.fcShow=false;if(revAuto())toast("Revisão concluída e riscada no Hoje.");fcSheet();softRender()},
   fcEditOpen:el=>{S.fcEdit=el.dataset.k;fcSheet()},fcCancel:()=>{S.fcEdit=null;fcSheet()},
   fcSave:el=>{const f=$("#fcF").value.trim(),v=$("#fcV").value.trim();if(!f||!v){toast("Preencha frente e verso.");return}const k0=el.dataset.k;if(k0.startsWith("u-")){const u=FCU().find(x=>"u-"+x.id===k0);if(u){u.f=f;u.v=v;u.ts=Date.now()}save("fcu")}else{FCD().e[k0]={f,v};save("fc")}S.fcEdit=null;toast("Cartão salvo.");fcSheet()},
   fcReset:el=>{delete FCD().e[el.dataset.k];save("fc");S.fcEdit=null;fcSheet()},
@@ -2500,7 +2503,7 @@ function errDayQ(){const T=today(),DD=DAYS(),dy=DD[T]||{},cur=errDueQ(),ks=(dy.e
 function errStart(L,label){if(!L.length){toast("Nada do caderno de erros para hoje.");return}const T=today(),qp=(DAYS()[T]||{}).ep||{},picks=L.map(q=>qp[q.k]);let i=picks.findIndex(p=>p===undefined);const fim=i<0;if(fim)i=0;const p=picks[i];
   S.qz={qs:L,i,ok:L.filter((q,j)=>picks[j]===q.c).length,pick:p===undefined?null:p,label,showF:false,picks,page:1,day:T,all:L.slice(),fim:fim?1:0,errRev:true,back:(S.view==="qdia"||S.view==="pg")?(S.pgBack||"hoje"):S.view,seen0:new Set(QA().filter(r=>r[1]!==T).map(r=>r[0]))};S.qzLastI=-1;qzSheet()}
 function errHubHtml(){const eq=errDayQ(),qpE=(DAYS()[today()]||{}).ep||{},feitasE=eq.filter(q=>qpE[q.k]!==undefined).length,nf=errDueF().length,by={},ord=[];eq.forEach(q=>{const id=q.id&&TOP[q.id]?q.id:"_";if(!by[id]){by[id]=[];ord.push(id)}by[id].push(q)});
-  let h='<h2>📕 Caderno de erros</h2><p class="small muted" style="margin:0">Funciona como o Anki: errou, volta amanhã; acertou, o intervalo vai crescendo até você dominar o assunto. As questões marcadas como "acertei no chute" também entram aqui.</p>';
+  let h='<h2>📕 Caderno de erros</h2><p class="small muted" style="margin:0">Questão errada volta em 2 dias; acertou, segue para 7, 14, 30, 60 e 120 dias (contados do erro) e sai da fila. Errou de novo, recomeça em 2 dias. As questões marcadas como "acertei no chute" também entram aqui.</p>';
   h+='<div class="row" style="gap:6px;flex-wrap:wrap">'+(eq.length?'<button class="btn pri" data-act="qzErrRev">❓ '+(feitasE?'Continuar as questões ('+feitasE+'/'+eq.length+' feitas)':'Refazer todas as questões ('+eq.length+')')+'</button>':'')+(nf?'<button class="btn pri" data-act="fcErr">🃏 Flashcards que errei ('+nf+')</button>':'')+'</div>';
   if(!eq.length&&!nf)h+='<p class="small muted">Nada do caderno de erros vence hoje.</p>';
   if(ord.length)h+='<h3 style="margin-bottom:0">Rever a matéria, assunto por assunto</h3><p class="small muted" style="margin:0">Antes de refazer, leia a revisão do caderno e os artigos da lei seca do assunto.</p><div class="list">'+ord.map(id=>{const t=TOP[id],n=by[id].length;
@@ -2588,6 +2591,7 @@ function render(){
   try{pauseRun()}catch(e){console.warn("pausa",e)}
   try{if(!(S.db&&!S.lastSync)&&fcFixSameDay())S._fcA=null}catch(e){console.warn("fcfix",e)}
   try{if(!(S.db&&!S.lastSync)&&fcFixInflated())S._fcA=null}catch(e){console.warn("fcfix2",e)}
+  try{if(!(S.db&&!S.lastSync))errMig()}catch(e){console.warn("errmig",e)}
   if(S.dbState==="login"){$("#main").innerHTML=vLogin();return}
   try{if(S.lastSync){if(onbUndo())toast("Sua escala e as suas metas voltaram ao que eram antes.");else escNoDow()}}catch(e){console.warn("onbUndo",e)}
   if(onbNeed()){renderTabs();$("#main").innerHTML=vOnb();return}

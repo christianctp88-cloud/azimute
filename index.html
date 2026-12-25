@@ -780,21 +780,28 @@ function addStudy(d,g){if(CFG().revPause===false||g<=0)return addD(d,g);const C=
   if(t<C.L.length)return addD(C.s0,C.L[t]);const last=C.L.length?C.L[C.L.length-1]:i;return addD(C.s0,last+(t-C.L.length+1))}
 /* pausa dos itens com data gravada (flashcards, caderno de erros, correções): cada dia passado sem estudo empurra +1 dia o que estava correndo */
 const isStudied=d=>{const o=DAYS()[d]||{};if(o.ns)return false;return !!o.st||stdCal().past.has(d)};
-function pzShift(X,n){const Xc=n>0?X:addD(X,1),c0=new Date(Xc+"T00:00").getTime(),ms=n*864e5,ch={},run=(o,f,st)=>{if(o&&o[f]&&o[f]>=Xc&&(!st||st<Xc)){o[f]=addD(o[f],n);return 1}return 0},
-  fs=o=>{if(o&&o.fs){if(typeof o.fs.due==="number")o.fs.due+=n;if(o.fs.last_review)o.fs.last_review+=ms}};
+function pzShift(X,on){ // idempotente: cada item guarda os dias de pausa que já recebeu (pzd); on=dia X sem estudo, off=desfaz só onde foi aplicado
+  const c0=new Date(X+"T00:00").getTime(),n=on?1:-1,ms=n*864e5,ch={},
+  mk=(o,app)=>{if(!o)return 0;const a=o.pzd||[],has=a.includes(X);if(on===has)return 0;if(!app())return 0;if(on)o.pzd=a.concat([X]);else{o.pzd=a.filter(x=>x!==X);if(!o.pzd.length)delete o.pzd}return 1},
+  fs=o=>{if(o&&o.fs){if(typeof o.fs.due==="number")o.fs.due+=n;if(o.fs.last_review)o.fs.last_review+=ms}},
+  run=(o,f,st,h)=>(st=o.pzs&&(!st||o.pzs>st)?o.pzs:st,mk(o,()=>{if(!o[f])return false;if(on&&!(o[f]>=X&&(!st||st<X)))return false;o[f]=addD(o[f],n);fs(h);return true}));
   const st=FC();for(const k in st){const o=st[k];if(!o||!o.reps)continue;const lt=o.lastT||(o.last?new Date(o.last+"T12:00").getTime():0);
-    const pz=()=>{o.pz=(o.pz||0)+n;if(!o.pz)delete o.pz;ch.fc=1};
-    if(o.dueT){if(o.dueT>=c0&&lt<c0){o.dueT+=ms;pz()}}else if(o.due&&o.due>=Xc&&lt<c0){o.due=addD(o.due,n);pz()}}
-  const R=FER();for(const k in R){const o=R[k];if(run(o,"nx",o&&(o.d0||o.date))){fs(o);ch.fc=1}}
-  const L=QE();for(const k in L){const o=L[k];if(run(o,"nx",o&&(o.d0||o.date))){fs(o);ch.qerr=1}}
+    if(mk(o,()=>{if(o.dueT){if(on&&!(o.dueT>=c0&&lt<c0))return false;o.dueT+=ms;return true}if(!o.due||(on&&!(o.due>=X&&lt<c0)))return false;o.due=addD(o.due,n);return true})){if(o.pzd)o.pz=o.pzd.length;else delete o.pz;ch.fc=1}}
+  const R=FER();for(const k in R){const o=R[k];if(o&&run(o,"nx",o.d0||o.date,o))ch.fc=1}
+  const L=QE();for(const k in L){const o=L[k];if(o&&run(o,"nx",o.d0||o.date,o))ch.qerr=1}
   for(const o of REC("erros"))if(!o.done&&run(o,"re",o.date))ch.erros=1;
   for(const o of REC("corr"))if(o.rv&&run(o.rv,"due",o.date))ch.corr=1;
   const F=FEY();for(const k in F){const o=F[k];if(o&&o.rv&&run(o.rv,"due",o.date))ch.fey=1}
   for(const d in ch)save(d)}
+/* migração da pausa antiga (marcas só no doc pz, desfazer podia puxar datas para trás): flashcards voltam ao agendado e recebem a pausa de novo; os demais ganham as marcas dos dias já aplicados */
+function pzMigrate(z){if(z.v===2)return;const T=today(),st=FC();let f=0;for(const k in st){const o=st[k];if(o&&o.pz&&!o.pzd){if(o.dueT)o.dueT-=o.pz*864e5;else if(o.due)o.due=addD(o.due,-o.pz);delete o.pz;f=1}}if(f)save("fc");
+  const days=Object.keys(z.a||{}).filter(d=>d<T&&!isStudied(d)).sort(),mark=(o,f,stt)=>{if(!o||!o[f])return 0;const ds=days.filter(d=>(!stt||stt<d)&&o[f]>=d);if(!ds.length)return 0;o.pzd=ds;return 1};let q=0,e=0,c=0,y=0,r=0;
+  for(const k in QE())q|=mark(QE()[k],"nx",QE()[k]&&(QE()[k].d0||QE()[k].date));for(const k in FER())r|=mark(FER()[k],"nx",FER()[k]&&(FER()[k].d0||FER()[k].date));
+  for(const o of REC("erros"))if(!o.done)e|=mark(o,"re",o.date);for(const o of REC("corr"))if(o.rv)c|=mark(o.rv,"due",o.date);for(const k in FEY()){const o=FEY()[k];if(o&&o.rv)y|=mark(o.rv,"due",o.date)}
+  if(q)save("qerr");if(r)save("fc");if(e)save("erros");if(c)save("corr");if(y)save("fey");delete z.a;z.v=2;save("pz")}
 function pauseRun(){if(CFG().revPause===false||(S.db&&!S.lastSync))return;const T=today(),C=stdCal(),key=T+"|"+C.k;if(S._pzK===key)return;S._pzK=key;
-  const z=doc("pz");z.a=z.a||{};if(!z.s){z.s=addD(T,-14);save("pz")}let ch=0;
-  for(let d=z.s;d<T;d=addD(d,1)){const ns=!isStudied(d);if(ns&&!z.a[d]){pzShift(d,1);z.a[d]=1;ch=1}else if(!ns&&z.a[d]){pzShift(d,-1);delete z.a[d];ch=1}}
-  if(ch){save("pz");S._fcA=null}}
+  const z=doc("pz");if(!z.s){z.s=addD(T,-14);save("pz")}pzMigrate(z);const lo=addD(T,-60),s0=z.s>lo?z.s:lo;
+  for(let d=s0;d<T;d=addD(d,1))pzShift(d,!isStudied(d));S._fcA=null}
 function revStudyTog(d){const DD=DAYS(),o=DD[d]=Object.assign({},DD[d]),isSt=o.ns?false:(o.st||studiedPast().has(d));if(isSt){o.ns=1;delete o.st}else{o.st=1;delete o.ns}save("days");S._stV=(S._stV||0)+1;render()}
 function revLevels(id){
   const p=P(id);if(!p.first)return [];
@@ -1400,11 +1407,11 @@ function qEditSheet(k,mode){const q=qzAll().find(x=>x.k===k);if(!q)return;const 
 /* revisão espaçada dos erros: volta em 2, 7, 15, 30, 60 e 120 dias */
 function ivGap(lv){const iv=CFG().iv;return lv<=0?iv[0]:(iv[lv]-iv[lv-1])}
 function qPreset(){return Object.assign({},FCP(),{learning_steps:[],relearning_steps:[]})}
-function errMiss(o){o=o||{};const T=today(),r=SRS.scheduleCard(o.fs||SRS.newCard("q","q",""),qPreset(),1,Date.now());delete o.fim;delete o.ok;return Object.assign(o,{d0:T,lv:0,fs:r.card,nx:SRS.dayToISO(r.card.due)})}
-function errHit(o,g){if(!o.fs){const iv=CFG().iv,lv=(o.lv||0)+1;if(lv>=iv.length){delete o.nx;o.fim=today();return o}o.lv=lv;o.nx=addD(today(),ivGap(lv));return o}const r=SRS.scheduleCard(o.fs,qPreset(),g||3,Date.now());o.fs=r.card;o.lv=(o.lv||0)+1;if(r.card.interval>120){delete o.nx;o.fim=today();return o}o.nx=SRS.dayToISO(r.card.due);return o}
+function errMiss(o){o=o||{};const T=today(),r=SRS.scheduleCard(o.fs||SRS.newCard("q","q",""),qPreset(),1,Date.now());delete o.fim;delete o.ok;delete o.pzd;o.pzs=T;return Object.assign(o,{d0:T,lv:0,fs:r.card,nx:SRS.dayToISO(r.card.due)})}
+function errHit(o,g){delete o.pzd;o.pzs=today();if(!o.fs){const iv=CFG().iv,lv=(o.lv||0)+1;if(lv>=iv.length){delete o.nx;o.fim=today();return o}o.lv=lv;o.nx=addD(today(),ivGap(lv));return o}const r=SRS.scheduleCard(o.fs,qPreset(),g||3,Date.now());o.fs=r.card;o.lv=(o.lv||0)+1;if(r.card.interval>120){delete o.nx;o.fim=today();return o}o.nx=SRS.dayToISO(r.card.due);return o}
 const FER=()=>{const d=FCD();d.r=d.r||{};return d.r};
 function qErrNx(e){if(!e)return null;if(e.nx)return e.nx;if(e.fim||e.ok)return null;return addD(e.date||today(),ivGap(0))}
-function erroSRApply(x,g){const T=today(),sr=Object.assign({iv:0,ease:2.5,reps:0},x.sr);if(g){sr.iv=sr.reps?Math.round(Math.max(sr.iv,1)*sr.ease):3;sr.reps++;if(sr.iv>=60){x.done=T;toast("Parabéns! Esse erro foi superado e saiu da fila.")}else toast("Boa! Próximo reestudo em "+sr.iv+" dias.")}else{sr.iv=1;sr.reps=0;sr.ease=Math.max(1.3,sr.ease-.2);toast("Volta amanhã. Releia o fundamento.")}x.sr=sr;if(!x.done)x.re=addD(T,sr.iv);}
+function erroSRApply(x,g){const T=today(),sr=Object.assign({iv:0,ease:2.5,reps:0},x.sr);if(g){sr.iv=sr.reps?Math.round(Math.max(sr.iv,1)*sr.ease):3;sr.reps++;if(sr.iv>=60){x.done=T;toast("Parabéns! Esse erro foi superado e saiu da fila.")}else toast("Boa! Próximo reestudo em "+sr.iv+" dias.")}else{sr.iv=1;sr.reps=0;sr.ease=Math.max(1.3,sr.ease-.2);toast("Volta amanhã. Releia o fundamento.")}x.sr=sr;delete x.pzd;x.pzs=T;if(!x.done)x.re=addD(T,sr.iv);}
 function errRecDue(){const T=today();return REC("erros").filter(e=>!e.done&&e.re&&e.re<=T)}
 function errDueQ(){const T=today(),L=QE(),rd=new Set(errRecDue().filter(e=>e.qk).map(e=>e.qk)),seen=new Set();return qzAll().filter(q=>{if(seen.has(q.k))return false;const n=qErrNx(L[q.k]),ok=(n&&n<=T)||rd.has(q.k);if(ok)seen.add(q.k);return ok}).sort((a,b)=>(qErrNx(L[a.k])||T).localeCompare(qErrNx(L[b.k])||T))}
 function fcSeenToday(k){const o=FC()[k],P=FCP();return !!(o&&o.lastT&&SRS.logicalDay(o.lastT,P)===SRS.logicalDay(Date.now(),P))}
@@ -2077,7 +2084,7 @@ const ACT={
   feyGem:async()=>{const txt=richText($("#feyTxt").value).trim(),id=S.feyId;if(!txt&&!S.feyFile&&!(FEY()[id]||{}).f){toast("Escreva sua explicação ou carregue a foto/PDF.");return}await feyStore();const f=FEY()[id]||{};gemCorr(feyPrompt(id,txt),f.f?"fey-"+id:null,"fey",id)},
   ansSave:el=>{const k=el.dataset.kind,id=el.dataset.id,o=ansObj(k,id);if(!o){toast("Não achei esta resposta.");return}ansRead(o,k);if(k==="fey"){o.date=o.date||today();FEY()[id]=o;save("fey")}else save("corr");ansMarkSaved();toast(o.rv?"Correção salva. Volta para você relembrar em "+fdy(o.rv.due)+".":"Correção salva.")},
   ansOpen:()=>{S.ansAll=false;pageOpen(ansPage())},ansToggle:()=>{S.ansAll=!S.ansAll;S.pgH=ansPage();render()},
-  ansRv:el=>{const o=ansObj(el.dataset.kind,el.dataset.id);if(!o)return;const g=el.dataset.g==="1",iv=o.rv&&o.rv.iv||1;o.rv={iv:g?Math.min(120,Math.round(iv*2.5)+1):1,due:null};o.rv.due=addD(today(),o.rv.iv);save(el.dataset.kind==="fey"?"fey":"corr");toast(g?"Boa! Volta em "+o.rv.iv+" dia(s).":"Volta amanhã para fixar.");S.pgH=ansPage();render()},
+  ansRv:el=>{const o=ansObj(el.dataset.kind,el.dataset.id);if(!o)return;const g=el.dataset.g==="1",iv=o.rv&&o.rv.iv||1;o.rv={iv:g?Math.min(120,Math.round(iv*2.5)+1):1,due:null,pzs:today()};o.rv.due=addD(today(),o.rv.iv);save(el.dataset.kind==="fey"?"fey":"corr");toast(g?"Boa! Volta em "+o.rv.iv+" dia(s).":"Volta amanhã para fixar.");S.pgH=ansPage();render()},
   ansGo:el=>{const k=el.dataset.kind,id=el.dataset.id;if(k==="fey")feySheet(id);else{const x=REC("corr").find(r=>r.id===id);x&&pageOpen(corrPage(x))}},
   corrOpen:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);x&&pageOpen(corrPage(x))},
   corrGem:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);x&&corrGem(x)},
@@ -2422,7 +2429,7 @@ function nextFill(){const x=nextTarget(),sub=$("#nextSub"),B=$("#nextBtn");if(!B
   let t=(head?head+": ":"")+bt+(what&&what!==bt?" · "+what:"");sub.textContent=t.length>90?t.slice(0,90)+"…":t}
 /* ================= correções (nota, correção, versão correta), Gemini e relembrar ================= */
 const ANS_IV=n=>n<5?1:n<7?3:n<9?7:15;
-function ansSched(o){const n=parseFloat(o.nota);if(o.nota===""||o.nota==null||isNaN(n)){delete o.rv;return}if(!o.rv||!o.rv.due){const iv=ANS_IV(n);o.rv={iv,due:addD(today(),iv)}}}
+function ansSched(o){const n=parseFloat(o.nota);if(o.nota===""||o.nota==null||isNaN(n)){delete o.rv;return}if(!o.rv||!o.rv.due){const iv=ANS_IV(n);o.rv={iv,due:addD(today(),iv),pzs:today()}}}
 function ansObj(k,id){return k==="fey"?(TOP[id]?(FEY()[id]=FEY()[id]||{txt:"",date:today()}):null):REC("corr").find(r=>r.id===id)}
 function ansRead(o,k){const nI=$("#ansNota"),cI=$(k==="fey"?"#fyCorr":"#crCorr"),mI=$(k==="fey"?"#fyModelo":"#crModelo");if(!nI)return;
   const nv=nI.value.trim();if(nv!==String(o.nota==null?"":o.nota)){o.nota=nv===""?null:+nv.replace(",",".");o.rv=null}if(cI)o.corr=cI.value;if(mI)o.mod=mI.value;ansSched(o)}

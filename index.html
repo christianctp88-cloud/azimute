@@ -168,7 +168,7 @@ mark.mpen{background:transparent;color:var(--q);font-weight:700}
 .scrim{position:fixed;inset:0;background:rgb(0 0 0/.42);z-index:40;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--bg);width:100%;max-width:640px;max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px max(16px,env(safe-area-inset-left,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-right,0px))}
 @media (min-width:720px){.scrim{align-items:center}.sheet{border-radius:16px}}
-.cadV{position:fixed;inset:0;z-index:60;background:#fff;display:flex;flex-direction:column}.cadH{padding:8px 12px;border-bottom:1px solid #ddd;gap:8px;background:var(--bg)}.cadF{flex:1;border:0;width:100%;background:#fff}
+.cadV{position:fixed;inset:0;z-index:60;background:#fff;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}.cadH{padding:8px 12px;border-bottom:1px solid #ddd;gap:8px;background:var(--bg)}.cadF{flex:1;border:0;width:100%;background:#fff}
 .timerbig{font-family:var(--mono);font-size:3.2rem;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:.02em}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;z-index:60;font-size:.9rem;max-width:calc(100% - 32px)}
 .banner{border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:.82rem;color:var(--muted)}
@@ -178,7 +178,7 @@ mark.mpen{background:transparent;color:var(--q);font-weight:700}
 .subj{cursor:pointer;display:grid;gap:6px}
 .res{padding:9px 0;border-top:1px solid var(--line);cursor:pointer}
 @media (prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
-#tutPane{display:none;position:fixed;top:56px;right:0;bottom:0;width:min(420px,100vw);background:var(--surface);border-left:1px solid var(--line);z-index:25;overflow:auto;padding:12px 14px 90px;box-shadow:-6px 0 18px rgb(0 0 0/.08)}html.tutOn #tutPane{display:block}#tutPane textarea{width:100%;box-sizing:border-box}@media(min-width:900px){html.tutOn .shell{margin-right:420px}#tutPane{padding-bottom:16px}}@media(max-width:899px){#tutPane{bottom:calc(62px + env(safe-area-inset-bottom,0px));padding-bottom:16px}}
+#tutPane{display:none;position:fixed;top:var(--topH,56px);right:0;bottom:0;width:min(420px,100vw);background:var(--surface);border-left:1px solid var(--line);z-index:25;overflow:auto;padding:12px 14px 90px;box-shadow:-6px 0 18px rgb(0 0 0/.08)}html.tutOn #tutPane{display:block}#tutPane textarea{width:100%;box-sizing:border-box}@media(min-width:900px){html.tutOn .shell{margin-right:420px}#tutPane{padding-bottom:16px}}@media(max-width:899px){#tutPane{bottom:calc(62px + env(safe-area-inset-bottom,0px));padding-bottom:16px}}
 .rEd{border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden}.rTb{display:flex;flex-wrap:wrap;gap:3px;padding:5px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--accent) 6%,var(--surface))}.rTb button,.rTb select{min-width:32px;height:30px;padding:0 7px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font:inherit;font-size:.85rem;cursor:pointer}.rTb select{min-width:auto}.rTb .rSw{font-weight:800}.rArea{padding:10px 12px;font-size:1.05rem;line-height:1.6;outline:none;overflow-wrap:anywhere}.rArea:empty::before{content:attr(data-ph);color:var(--muted,#888)}.rArea:focus{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 35%,transparent)}.rShow{line-height:1.6;overflow-wrap:anywhere}.rShow ul,.rShow ol,.rArea ul,.rArea ol{margin:4px 0;padding-left:22px}
 
 /* ===== fase 1 de design: movimento, esqueleto, continuar, toque ===== */
@@ -676,6 +676,7 @@ function baseSet(k){try{(S.base=S.base||{})[k]=NOSTAMP.has(k)?null:JSON.parse(JS
 function docsPersist(){let ok=false;try{LS.setItem(LSK,JSON.stringify(S.docs));ok=true;if(LS.getItem(LSK+"-idb"))LS.removeItem(LSK+"-idb")}catch(e){}
   if(!ok){clearTimeout(S.idbT);S.idbT=setTimeout(()=>{idbDo("readwrite",st=>st.put(JSON.parse(JSON.stringify(S.docs)),"__docs")).then(()=>{try{LS.setItem(LSK+"-idb","1");LS.removeItem(LSK)}catch(e){}}).catch(()=>{})},300)}}
 function save(name){
+  if(name==="timer"){const t=doc("timer");t.ts=Date.now();t.dev=DEV_ID}
   if(name==="fc"||name==="fcu")S._fcA=null;
   try{stampChanged(name)}catch(e){}
   S.dirty[name]=true;
@@ -744,7 +745,7 @@ async function connectDb(){
       // dados só locais (de antes da nuvem) sobem uma vez
       for(const k in S.docs){if((!(k in remote)||S.dirty[k])&&S.docs[k]&&Object.keys(S.docs[k]).length){save(k)}}
     }
-    for(const k in remote){if(k==="prog"&&S.docs.prog){const m=mergeProg(S.docs.prog,remote.prog);S.docs.prog=m;if(JSON.stringify(m)!==JSON.stringify(remote.prog))save("prog")}else if(S.dirty[k]&&!S.inflight[k])S.docs[k]=mergeDoc(k,S.docs[k],remote[k]);else if(!S.dirty[k]&&!S.inflight[k]){const fr=S.flushAt&&S.flushAt[k]&&Date.now()-S.flushAt[k]<15000;if(k==="days"||k==="qa"||k==="qed"){const m=S.docs[k]?mergeDoc(k,S.docs[k],remote[k]):remote[k];S.docs[k]=m;if(JSON.stringify(m)!==JSON.stringify(remote[k]))save(k)}else if(!fr)S.docs[k]=remote[k]}}
+    for(const k in remote){if(k==="prog"&&S.docs.prog){const m=mergeProg(S.docs.prog,remote.prog);S.docs.prog=m;if(JSON.stringify(m)!==JSON.stringify(remote.prog))save("prog")}else if(S.dirty[k]&&!S.inflight[k])S.docs[k]=mergeDoc(k,S.docs[k],remote[k]);else if(!S.dirty[k]&&!S.inflight[k]){const fr=S.flushAt&&S.flushAt[k]&&Date.now()-S.flushAt[k]<15000;if(k==="days"||k==="qa"||k==="qed"){const m=S.docs[k]?mergeDoc(k,S.docs[k],remote[k]):remote[k];S.docs[k]=m;if(JSON.stringify(m)!==JSON.stringify(remote[k]))save(k)}else if(!fr&&!(k==="timer"&&(((S.docs.timer||{}).ts||0)>((remote.timer||{}).ts||0))))S.docs[k]=remote[k]}}
     if(!snap.metadata.fromCache){S.dbState="cloud";S.lastSync=Date.now()}
     for(const k in remote)if(!S.dirty[k])baseSet(k);
     docsPersist();
@@ -1216,7 +1217,17 @@ function pomoInfo(){const t=TM();if(!t.pomo)return"";if(t.pv===2){const p=pomoCf
 function pomoCheck(){const t=TM();if(t.pomo&&t.pv!==2&&!tElapsed()){t.pv=2;t.pmk=0;t.pn=0}if(t.pomo&&t.pv===2){if(t.brk){pomoBrkShow();return}if(!t.run)return;if(tElapsed()>=(t.pmk||0)+pomoCfg().s*60000){if(!t.ask){t.ask=1;save("timer");beep()}pomoAskShow()}return}if(!t.pomo||!t.run)return;const ph=pomoPhase(tElapsed());
   if(t.ph===undefined||t.ph===null||ph.i<t.ph){t.ph=ph.i;save("timer");return}
   if(ph.i>t.ph){t.ph=ph.i;save("timer");beep();toast(ph.st?"⏰ Fim do descanso. Volte ao estudo!":"🍅 Pomodoro "+ph.num+" concluído! Descanso de "+Math.round(ph.len/60000)+" min. O cronômetro segue correndo.")}}
+/* pausa por inatividade: 5 min sem tocar no app (ou com o app fechado) pausa o cronômetro e pergunta */
+const DEV_ID=(()=>{try{let d=localStorage.getItem("azimute-dev");if(!d){d=Math.random().toString(36).slice(2,10);localStorage.setItem("azimute-dev",d)}return d}catch(e){return "x"}})();
+const IDLE_MS=5*60000;let lastAct=0;
+const actNow=()=>{lastAct=Date.now();const t=doc("timer");if(t.run&&(!t.hb||lastAct-t.hb>30000)){t.hb=lastAct;try{docsPersist()}catch(e){}}};
+["pointerdown","keydown","touchstart","wheel","scroll"].forEach(ev=>window.addEventListener(ev,actNow,{passive:true,capture:true}));
+document.addEventListener("visibilitychange",()=>{const t=doc("timer");if(document.hidden){if(t.run){t.hb=Math.max(lastAct,t.hb||0);save("timer")}}else idleCheck()});
+function idleCheck(){const t=doc("timer");if(!t.run||S.idleAsk)return;if(t.dev&&t.dev!==DEV_ID)return;const now=Date.now();try{if(t.pomo&&pomoPhase(tElapsed()).st===0){lastAct=now;return}}catch(e){}if(!t.hb){t.hb=now;return}const last=Math.max(lastAct,t.start||0,Math.min(t.hb,now));
+  if(now-last<IDLE_MS)return;const stopAt=Math.min(now,last+IDLE_MS);t.acc=(t.acc||0)+Math.max(0,stopAt-t.start);t.run=false;t.idle=stopAt;save("timer");try{AB&&AB.keepScreenOn(false)}catch(e){}S.idleAsk=1;idleSheet()}
+function idleSheet(){openSheet('<div class="stack" style="text-align:center"><div style="font-size:2.4rem">⏸</div><h3 style="margin:0">Cronômetro pausado</h3><p class="small muted" style="margin:0">Ficou 5 minutos sem usar o app, então paramos de contar em '+fmtClock(tElapsed())+'.</p><button class="btn pri" data-act="idleGo">💪 Bora estudar!</button><button class="btn" data-act="idleRest">🌙 Bom descanso por hoje</button></div>')}
 function tickTimer(){
+  try{idleCheck()}catch(e){}
   pomoCheck();const pi=$("#pomoInfo");if(pi)pi.textContent=pomoInfo();
   const t=TM(),el=$("#timerTxt"),b=$("#btnTimer");if(!el)return;
   const ms=tElapsed(),hid=!!lsGet(LSK+"-hideClk");el.textContent=ms>0&&!hid?fmtClock(ms):"";document.documentElement.classList.toggle("tmOn",ms>0);const pp=$("#btnPP");if(pp){pp.style.display="";const r=String(!!t.run);if(pp.dataset.r!==r){pp.dataset.r=r;pp.innerHTML=t.run?'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>':'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';pp.setAttribute("aria-label",t.run?"Pausar o cronômetro":"Continuar o cronômetro")}}const ce=$("#btnClk");if(ce){ce.style.display=ms>0?"":"none";const ic=hid?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';if(ce.dataset.h!==String(hid)){ce.innerHTML=ic;ce.dataset.h=String(hid);ce.setAttribute("aria-pressed",String(hid))}}b.classList.toggle("run",!!t.run);
@@ -2348,11 +2359,11 @@ const ACT={
     if(id)removeLog(id);addLog(e);closeSheet();toast("Registro salvo.");render()},
   delLog:el=>{const id=el.dataset.id;if(S.confirmDel!==id){S.confirmDel=id;logSheet(id);return}removeLog(id);S.confirmDel=null;closeSheet();toast("Registro apagado.");render()},
   startTimer:el=>{const t=TM();if(!t.run&&!(t.acc>0)){t.m=el.dataset.s||t.m||"";t.b=el.dataset.b||"lei"}timerSheet()},
-  tmStart:()=>{const t=TM();t.m=$("#tmM").value;t.b=$("#tmB").value;t.txt=$("#tmTxt").value;pomoBrkClear(t);t.run=true;t.start=Date.now();t.day=t.day||today();t.ini=t.ini||new Date().toTimeString().slice(0,5);save("timer");wakeOn();AB&&AB.keepScreenOn(true);timerSheet();tickTimer()},
+  tmStart:()=>{const t=TM();lastAct=Date.now();t.hb=lastAct;t.m=$("#tmM").value;t.b=$("#tmB").value;t.txt=$("#tmTxt").value;pomoBrkClear(t);t.run=true;t.start=Date.now();t.day=t.day||today();t.ini=t.ini||new Date().toTimeString().slice(0,5);save("timer");wakeOn();AB&&AB.keepScreenOn(true);timerSheet();tickTimer()},
   tpDel:el=>{const k=el.dataset.kind;tpSet(k,tpList(k).filter(x=>x!==el.dataset.id));tpRedraw(k)},
   tmPomo:el=>{const t=TM();t.pomo=el.checked;pomoBrkClear(t);t.pv=2;t.pmk=tElapsed();t.pn=0;t.ask=0;t.ph=pomoPhase(tElapsed()).i;save("timer");timerSheet()},
   navTog:()=>{const off=!document.documentElement.classList.contains("navOff");document.documentElement.classList.toggle("navOff",off);lsSet(LSK+"-navOff",off?1:0)},
-  tmQuick:()=>{const t=TM();if(t.run){t.acc=tElapsed();t.run=false;save("timer");AB&&AB.keepScreenOn(false);toast("Cronômetro pausado.")}else{pomoBrkClear(t);t.run=true;t.start=Date.now();t.day=t.day||today();t.ini=t.ini||new Date().toTimeString().slice(0,5);save("timer");wakeOn();AB&&AB.keepScreenOn(true);toast(tElapsed()>1500?"Cronômetro continuando.":"Cronômetro iniciado. Escolha a matéria ao salvar.")}if($("#bigClock"))timerSheet();tickTimer()},
+  tmQuick:()=>{const t=TM();lastAct=Date.now();t.hb=lastAct;if(t.run){t.acc=tElapsed();t.run=false;save("timer");AB&&AB.keepScreenOn(false);toast("Cronômetro pausado.")}else{pomoBrkClear(t);t.run=true;t.start=Date.now();t.day=t.day||today();t.ini=t.ini||new Date().toTimeString().slice(0,5);save("timer");wakeOn();AB&&AB.keepScreenOn(true);toast(tElapsed()>1500?"Cronômetro continuando.":"Cronômetro iniciado. Escolha a matéria ao salvar.")}if($("#bigClock"))timerSheet();tickTimer()},
   tmPause:()=>{const t=TM();t.acc=tElapsed();t.run=false;save("timer");AB&&AB.keepScreenOn(false);timerSheet();tickTimer()},
   tmStop:()=>{const t=TM(),ms=tStudy(),min=Math.max(1,Math.round(ms/60000)),tps=tpList("tm");const date=(($("#tmD")||{}).value)||t.dsave||t.day||today();
     addLog({id:uid(),date,esc:escOf(date),ini:t.ini||"",fim:new Date().toTimeString().slice(0,5),min,m:$("#tmM").value,tp:tps[0]||"",tps:tps.slice(),qt:+$("#tmQ").value||0,qok:+$("#tmOk").value||0,pg:+$("#tmPg").value||0,kind:$("#tmB").value,txt:$("#tmTxt").value.trim(),obs:"cronômetro"});
@@ -2726,8 +2737,8 @@ async function cadOpen(url){const k=lsGet(CK);if(!k){window.open(url,"_blank","n
   try{const b=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(url))),h=[...b.slice(0,8)].map(x=>x.toString(16).padStart(2,"0")).join("");
     const o=await encGet("cad/"+h+".enc",k),L=$("#layer");if(!L.querySelector(".cadV"))return;
     const t=(o.h.match(/<title>([^<]*)<\/title>/i)||[])[1]||"Caderno",css='<style>body{max-width:760px;margin:0 auto;padding:12px 14px 40px;font-size:16px;line-height:1.55;word-wrap:break-word}table{display:block;overflow-x:auto}</style>';
-    L.innerHTML='<div class="cadV"><div class="row between cadH"><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(t)+'</b><button class="btn sm" data-act="closeSheet">✕ Fechar</button></div><iframe class="cadF" sandbox="" title="'+esc(t)+'"></iframe></div>';
-    L.querySelector(".cadF").srcdoc=o.h.replace(/<\/head>/i,css+"</head>")}
+    L.innerHTML='<div class="cadV"><div class="row between cadH"><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(t)+'</b><button class="btn sm" data-act="closeSheet">✕ Fechar</button></div><iframe class="cadF" sandbox="allow-same-origin" title="'+esc(t)+'"></iframe></div>';
+    const fr=L.querySelector(".cadF");fr.addEventListener("load",()=>{try{["pointerdown","keydown","touchstart","wheel","scroll"].forEach(ev=>fr.contentWindow.addEventListener(ev,actNow,{passive:true,capture:true}))}catch(e){}});fr.srcdoc=o.h.replace(/<\/head>/i,css+"</head>")}
   catch(e){$("#layer").innerHTML="";toast(navigator.onLine?"Não consegui abrir este caderno.":"Sem internet e este caderno ainda não foi aberto neste aparelho.")}}
 document.addEventListener("click",ev=>{const a=ev.target.closest&&ev.target.closest('a[href*="docs.google.com/document/"]');if(!a||!isStu())return;ev.preventDefault();ev.stopPropagation();cadOpen(a.href)},true);
 
@@ -2778,6 +2789,8 @@ Object.assign(CHG,ONB_CHG);
 ACT.onbSave=()=>{onbApply(onbDraft());S.onb=null;toast("Plano montado. Agora veja o tutorial.");S.view="mais";S.maisSub="tutorial";render();window.scrollTo(0,0)};
 ACT.tutRead=()=>{CFG().tutOk=Date.now();save("config");toast("Pronto! Bons estudos.");S.view="hoje";S.maisSub=null;render();window.scrollTo(0,0)};
 ACT.fcAuditFix=()=>{const n=fcFixInflated(false,true);S._fcA=null;toast(n+" cartões corrigidos.");ACT.fcOpts()};
+ACT.idleGo=()=>{const t=doc("timer");S.idleAsk=0;lastAct=Date.now();t.run=true;t.start=Date.now();t.hb=lastAct;delete t.idle;save("timer");wakeOn();try{AB&&AB.keepScreenOn(true)}catch(e){}closeSheet();tickTimer();toast("Cronômetro continuando.")};
+ACT.idleRest=()=>{S.idleAsk=0;closeSheet();timerSheet();toast("Confira a matéria e toque em salvar o tempo de estudo.")};
 ACT.qAdj=()=>{S.qAdj=!S.qAdj;render()};
 ACT.appUpd=async el=>{if(!navigator.onLine){toast("Sem internet. Conecte e toque de novo.");return}el.disabled=true;el.textContent="Atualizando…";
   try{await Promise.all(Object.keys(S.dirty).filter(k=>S.dirty[k]).map(k=>{clearTimeout(saveT[k]);return flush(k)}))}catch(e){}

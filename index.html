@@ -1423,7 +1423,16 @@ function qErrNx(e){if(!e)return null;if(e.nx)return e.nx;if(e.fim||e.ok)return n
 function erroSRApply(x,g){const T=today(),sr=Object.assign({iv:0,ease:2.5,reps:0},x.sr);if(g){sr.iv=sr.reps?Math.round(Math.max(sr.iv,1)*sr.ease):3;sr.reps++;if(sr.iv>=60){x.done=T;toast("Parabéns! Esse erro foi superado e saiu da fila.")}else toast("Boa! Próximo reestudo em "+sr.iv+" dias.")}else{sr.iv=1;sr.reps=0;sr.ease=Math.max(1.3,sr.ease-.2);toast("Volta amanhã. Releia o fundamento.")}x.sr=sr;delete x.pzd;x.pzs=T;if(!x.done)x.re=addD(T,sr.iv);}
 function errRecDue(){const T=today();return REC("erros").filter(e=>!e.done&&e.re&&e.re<=T)}
 function errDueQ(){const T=today(),L=QE(),rd=new Set(errRecDue().filter(e=>e.qk).map(e=>e.qk)),seen=new Set();return qzAll().filter(q=>{if(seen.has(q.k))return false;const n=qErrNx(L[q.k]),ok=(n&&n<=T)||rd.has(q.k);if(ok)seen.add(q.k);return ok}).sort((a,b)=>(qErrNx(L[a.k])||T).localeCompare(qErrNx(L[b.k])||T))}
-function fcLastTxt(k){const L=FCL();let l=null;for(let i=L.length-1;i>=0;i--)if(L[i].k===k){l=L[i];break}if(!l)return '<div class="small muted" style="margin-top:6px">Primeira vez que este cartão aparece.</div>';const B=["","Errei","Difícil","Bom","Fácil"][l.g]||"",ia=l.ia>=1?l.ia+" d":"minutos";return '<div class="small muted" style="margin-top:6px">Última resposta: '+fdt(new Date(l.t).toISOString())+' · '+B+' · intervalo marcado: '+ia+'</div>'}
+/* conserto (1x): intervalos inflados. Com histórico: refaz o cartão resposta por resposta pelo agendador atual (respostas repetidas no mesmo dia não contam). Sem histórico (respondido antes de existir o registro): o intervalo não pode passar do tempo desde a 1ª vez que o cartão apareceu (mínimo 4 d). */
+function fcFixInflated(){const d=FCD();if(d.fx2)return 0;const P=FCP(),st=FC(),by={},out=[];for(const l of FCL())(by[l.k]=by[l.k]||[]).push(l);
+  for(const k in st){const o=st[k];if(!o||!o.reps||o.dueT||!(o.iv>0))continue;const L=(by[k]||[]).slice().sort((a,b)=>a.t-b.t);let iv,due,lastT,c;
+    if(L.length){c=SRS.newCard(k,k,"");let last=null;for(const l of L){if(last!==null&&c.state==="REVIEW"&&SRS.logicalDay(l.t,P)===SRS.logicalDay(last,P)&&l.t<(c.state==="REVIEW"?new Date(SRS.dayToISO(c.due)+"T00:00").getTime():c.due))continue;c=SRS.scheduleCard(c,P,l.g,l.t).card;last=l.t}
+      if(c.state!=="REVIEW")continue;iv=c.interval;if(!(o.iv>iv*1.3+2))continue;lastT=c.last_review;due=SRS.dayToISO(SRS.logicalDay(lastT,P)+iv);out.push([k,o.iv,iv]);
+      Object.assign(o,{iv,ease:c.ease||o.ease,lastT,ts:lastT,last:SRS.dayToISO(SRS.logicalDay(lastT,P)),due,reps:c.reps,lapses:c.lapses});if(P.exact)o.dueX=lastT+iv*864e5;else delete o.dueX}
+    else{const f=o.first||o.last,lt=o.lastT||(o.last?new Date(o.last+"T12:00").getTime():0);if(!f||!lt)continue;const cap=Math.max(4,diff(f,SRS.dayToISO(SRS.logicalDay(lt,P))));if(o.iv<=cap)continue;out.push([k,o.iv,cap]);o.iv=cap;o.due=addD(o.last||f,cap);if(P.exact)o.dueX=lt+cap*864e5;else delete o.dueX}
+    delete o.pz;delete o.pzd}
+  d.fx2={t:Date.now(),n:out.length,l:out.slice(0,300)};save("fc");return out.length}
+function fcLastTxt(k){const L=FCL();let l=null;for(let i=L.length-1;i>=0;i--)if(L[i].k===k){l=L[i];break}if(!l){const o=FC()[k];return '<div class="small muted" style="margin-top:6px">'+(o&&o.reps?'Respondido antes de o app guardar o histórico de respostas'+(o.first?' (visto pela 1ª vez em '+fd(o.first)+')':'')+'.':'Primeira vez que este cartão aparece.')+'</div>'}const B=["","Errei","Difícil","Bom","Fácil"][l.g]||"",ia=l.ia>=1?l.ia+" d":"minutos";return '<div class="small muted" style="margin-top:6px">Última resposta: '+fdt(new Date(l.t).toISOString())+' · '+B+' · intervalo marcado: '+ia+'</div>'}
 function fcSeenToday(k){const o=FC()[k],P=FCP();return !!(o&&o.lastT&&SRS.logicalDay(o.lastT,P)===SRS.logicalDay(Date.now(),P))}
 const FC_UN={min:1,m:1,h:60,d:1440,sem:10080};
 function fcParseSteps(v){const L=[];for(const t of String(v).replace(/,/g," ").trim().split(/\s+/).filter(Boolean)){const m=t.toLowerCase().match(/^(\d+(?:[.]\d+)?)(min|m|h|d|sem)?$/);if(!m)return{err:"Não entendi \""+t+"\". Use 10min, 2h, 1d ou 2sem."};const n=+m[1]*(FC_UN[m[2]||"min"]);if(!(n>0))return{err:"O passo precisa ser maior que zero."};L.push(n)}return{L}}
@@ -2578,6 +2587,7 @@ function render(){
   if(!D){if(S.gate)renderGate();return}
   try{pauseRun()}catch(e){console.warn("pausa",e)}
   try{if(!(S.db&&!S.lastSync)&&fcFixSameDay())S._fcA=null}catch(e){console.warn("fcfix",e)}
+  try{if(!(S.db&&!S.lastSync)&&fcFixInflated())S._fcA=null}catch(e){console.warn("fcfix2",e)}
   if(S.dbState==="login"){$("#main").innerHTML=vLogin();return}
   try{if(S.lastSync){if(onbUndo())toast("Sua escala e as suas metas voltaram ao que eram antes.");else escNoDow()}}catch(e){console.warn("onbUndo",e)}
   if(onbNeed()){renderTabs();$("#main").innerHTML=vOnb();return}

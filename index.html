@@ -688,8 +688,8 @@ async function flush(name){
   if(!S.db){S.dirty[name]=false;return}
   if(S.inflight[name]){saveT[name]=setTimeout(()=>flush(name),400);return}
   S.inflight[name]=true;S.dirty[name]=false;(S.flushAt=S.flushAt||{})[name]=Date.now();
-  try{if(S.acct==="supa"){const rows=await supaReq("GET","azimute_docs?select=data&name=eq."+encodeURIComponent(name)+await myQ());if(rows&&rows[0]&&rows[0].data)S.docs[name]=mergeDoc(name,S.docs[name],rows[0].data)}
-    await S.db.doc("app/"+name).set(JSON.parse(JSON.stringify(S.docs[name]||{})));if(!S.dirty[name])lsSet(LSK+"-dirty",Object.keys(S.dirty).filter(k=>S.dirty[k]))}
+  const nm=S.noMerge&&S.noMerge[name];try{if(S.acct==="supa"&&!nm){const rows=await supaReq("GET","azimute_docs?select=data&name=eq."+encodeURIComponent(name)+await myQ());if(rows&&rows[0]&&rows[0].data)S.docs[name]=mergeDoc(name,S.docs[name],rows[0].data)}
+    await S.db.doc("app/"+name).set(JSON.parse(JSON.stringify(S.docs[name]||{})));if(nm)delete S.noMerge[name];if(!S.dirty[name])lsSet(LSK+"-dirty",Object.keys(S.dirty).filter(k=>S.dirty[k]))}
   catch(e){S.dirty[name]=true;if(e&&e.code==="unavailable")setTimeout(()=>flush(name),1500+Math.random()*1000);else toast(e&&e.code==="quota_exceeded"?"Espaço do banco cheio: exporte um backup e apague registros antigos.":"Não consegui salvar na nuvem agora. Seus dados continuam neste aparelho.")}
   finally{S.inflight[name]=false}
 }
@@ -747,8 +747,8 @@ async function connectDb(){
       // dados só locais (de antes da nuvem) sobem uma vez
       for(const k in S.docs){if((!(k in remote)||S.dirty[k])&&S.docs[k]&&Object.keys(S.docs[k]).length){save(k)}}
     }
-    for(const k in remote){if(k==="prog"&&S.docs.prog){const m=mergeProg(S.docs.prog,remote.prog);S.docs.prog=m;if(JSON.stringify(m)!==JSON.stringify(remote.prog))save("prog")}else if(S.dirty[k]&&!S.inflight[k])S.docs[k]=mergeDoc(k,S.docs[k],remote[k]);else if(!S.dirty[k]&&!S.inflight[k]){const fr=S.flushAt&&S.flushAt[k]&&Date.now()-S.flushAt[k]<15000;if(k==="days"||k==="qa"||k==="qed"){const m=S.docs[k]?mergeDoc(k,S.docs[k],remote[k]):remote[k];S.docs[k]=m;if(JSON.stringify(m)!==JSON.stringify(remote[k]))save(k)}else if(!fr&&!(k==="timer"&&(((S.docs.timer||{}).ts||0)>((remote.timer||{}).ts||0))))S.docs[k]=remote[k]}}
-    if(!snap.metadata.fromCache){S.dbState="cloud";S.lastSync=Date.now()}
+    for(const k in remote){if(S.noMerge&&S.noMerge[k])continue;if(k==="prog"&&S.docs.prog){const m=mergeProg(S.docs.prog,remote.prog);S.docs.prog=m;if(JSON.stringify(m)!==JSON.stringify(remote.prog))save("prog")}else if(S.dirty[k]&&!S.inflight[k])S.docs[k]=mergeDoc(k,S.docs[k],remote[k]);else if(!S.dirty[k]&&!S.inflight[k]){const fr=S.flushAt&&S.flushAt[k]&&Date.now()-S.flushAt[k]<15000;if(k==="days"||k==="qa"||k==="qed"){const m=S.docs[k]?mergeDoc(k,S.docs[k],remote[k]):remote[k];S.docs[k]=m;if(JSON.stringify(m)!==JSON.stringify(remote[k]))save(k)}else if(!fr&&!(k==="timer"&&(((S.docs.timer||{}).ts||0)>((remote.timer||{}).ts||0))))S.docs[k]=remote[k]}}
+    if(!snap.metadata.fromCache){S.dbState="cloud";S.lastSync=Date.now();try{const f=CFG().isoFix;if(S.isMod&&S.acct==="supa"&&f&&f.ts>(lsGet(LSK+"-iso")||0)&&!S.isoRun&&!S.isoAuto){S.isoAuto=1;setTimeout(async()=>{const r=await isoFix(false,1);if(r&&!r.err)lsSet(LSK+"-iso",Date.now());S.isoAuto=0},2500)}}catch(e){}}
     for(const k in remote)if(!S.dirty[k])baseSet(k);
     docsPersist();
     softRender();
@@ -2691,7 +2691,7 @@ const GATE_ACT={
   gateOut:()=>{lsSet(SK,null);lsSet(CK,null);lsSet(LSK+"-mod",null);location.reload()},
   modReload:()=>{S.modL=null;S.modErr=null;render()},
   isoChk:async()=>{S.isoChk=await isoFix(true)||{err:"tente de novo"};render()},
-  isoGo:async()=>{const r=await isoFix(false);S.isoChk=r&&!r.err?Object.assign(r,{done:1}):(r||{err:"tente de novo"});render()},
+  isoGo:async()=>{S.isoRun=0;const r=await isoFix(false);S.isoChk=r&&!r.err?Object.assign(r,{done:1}):(r||{err:"tente de novo"});render()},
   modSet:async el=>{const u=el.dataset.u,st=el.dataset.s;try{await supaReq("PATCH","azimute_members?user_id=eq."+u,{status:st,updated_at:new Date().toISOString()},{Prefer:"return=minimal"});const x=(S.modL||[]).find(y=>y.user_id===u);if(x)x.status=st;toast(st==="approved"?"Acesso liberado.":"Acesso bloqueado.");render()}catch(e){toast("Não consegui: "+e.message)}}};
 Object.assign(ACT,GATE_ACT);
 /* ================= mentoria: conta mestre acompanha os alunos e conversa com cada um ================= */
@@ -2711,7 +2711,7 @@ function vMentoria(){if(!S.msgs&&!S.msgErr){msgLoad().then(render);return '<sect
 // mentor: alunos, evolução e conversa
 function modUserMsgs(u){return (S.msgs||[]).filter(m=>m.from_user===u||m.to_user===u)}
 // limpeza única (mentor): tira dos seus documentos o que veio dos alunos pelo vazamento antigo (itens idênticos aos de um aluno)
-async function isoFix(dry){if(S.isoRun)return null;S.isoRun=1;try{const me=S.me||jwtSub(await supaToken());const W=dry?JSON.parse(JSON.stringify(S.docs)):S.docs,myQA=()=>((W.qa||{}).l||[]);const mem=(await supaReq("GET","azimute_members?select=user_id")||[]).map(x=>x.user_id).filter(u=>u&&u!==me);
+async function isoFix(dry,auto){if(S.isoRun)return null;S.isoRun=1;try{const me=S.me||jwtSub(await supaToken());const W=dry?JSON.parse(JSON.stringify(S.docs)):S.docs,myQA=()=>((W.qa||{}).l||[]);const mem=(await supaReq("GET","azimute_members?select=user_id")||[]).map(x=>x.user_id).filter(u=>u&&u!==me);
   const N=new Set(["qa","qerr","qnote","qed","fc","fclog","erros","prog","days","fey","corr","q"]),ok=k=>N.has(k)||k.startsWith("log-"),J=JSON.stringify,cnt={};let tot=0;
   const add=(k,n)=>{if(n){cnt[k]=(cnt[k]||0)+n;tot+=n}};
   for(const u of mem){const rows=await supaReq("GET","azimute_docs?select=name,data&name=not.like.cf-*&user_id=eq."+u)||[];
@@ -2721,7 +2721,7 @@ async function isoFix(dry){if(S.isoRun)return null;S.isoRun=1;try{const me=S.me|
         if(Array.isArray(a)&&Array.isArray(b)){const ids=new Set(b.map(x=>isObj(x)&&x.id?"#"+x.id:J(x))),L=a.filter(x=>!ids.has(isObj(x)&&x.id?"#"+x.id:J(x)));n+=a.length-L.length;M[f]=L}
         else if(isObj(a)&&isObj(b))for(const x in a){if(isObj(a[x])&&J(a[x])===J(b[x])){if(k==="qerr"&&myQA().some(r=>r[0]===x&&!r[2]))continue;delete a[x];n++}}}
       add(k,n)}}
-  S.isoRun=0;if(dry)return {tot,cnt};for(const k in cnt)save(k);const c=CFG();c.isoFix={ts:Date.now(),tot,cnt};save("config");S._fcA=null;return {tot,cnt}}catch(e){S.isoRun=0;return {err:e.message}}}
+  S.isoRun=0;if(dry)return {tot,cnt};S.noMerge=S.noMerge||{};for(const k in cnt){S.noMerge[k]=1;save(k)}if(!auto){const c=CFG();c.isoFix={ts:Date.now(),tot,cnt};save("config");lsSet(LSK+"-iso",Date.now()+1)}S._fcA=null;return {tot,cnt}}catch(e){S.isoRun=0;return {err:e.message}}}
 const ISO_N={qa:"respostas de questões",qerr:"questões erradas",qnote:"observações",qed:"edições de questões",fc:"flashcards",fclog:"histórico de flashcards",erros:"caderno de erros",prog:"progresso dos tópicos",days:"marcações das questões do dia",fey:"fichas",corr:"correções",q:"registros de questões"};
 function isoCard(){const r=S.isoChk;return '<section class="card stack"><b>🔒 Separar dados misturados</b><div class="small muted">Confere se entrou na sua conta algum dado de aluno (respostas, marcações, observações, caderno de erros, estatísticas) e tira só o que for idêntico ao de um aluno. Os dados dos alunos não são alterados.</div>'+(!r?'<div class="row"><button class="btn sm" data-act="isoChk">Conferir</button></div>':r.err?'<div class="small" style="color:var(--bad)">Não consegui conferir: '+esc(r.err)+'</div>':r.done?'<div class="small" style="color:var(--ok)">✓ Separado: '+r.tot+' itens de alunos saíram da sua conta.</div>':!r.tot?'<div class="small" style="color:var(--ok)">✓ Nada misturado na sua conta.</div>':'<div class="small">Encontrei <b>'+r.tot+'</b> itens de alunos na sua conta: '+Object.entries(r.cnt).map(([k,n])=>esc(ISO_N[k]||k)+' '+n).join(" · ")+'.</div><div class="row"><button class="btn sm pri" data-act="isoGo">Separar agora</button></div>')+'</section>'}
 

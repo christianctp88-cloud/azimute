@@ -688,7 +688,7 @@ async function flush(name){
   if(!S.db){S.dirty[name]=false;return}
   if(S.inflight[name]){saveT[name]=setTimeout(()=>flush(name),400);return}
   S.inflight[name]=true;S.dirty[name]=false;(S.flushAt=S.flushAt||{})[name]=Date.now();
-  try{if(S.acct==="supa"){const rows=await supaReq("GET","azimute_docs?select=data&name=eq."+encodeURIComponent(name));if(rows&&rows[0]&&rows[0].data)S.docs[name]=mergeDoc(name,S.docs[name],rows[0].data)}
+  try{if(S.acct==="supa"){const rows=await supaReq("GET","azimute_docs?select=data&name=eq."+encodeURIComponent(name)+await myQ());if(rows&&rows[0]&&rows[0].data)S.docs[name]=mergeDoc(name,S.docs[name],rows[0].data)}
     await S.db.doc("app/"+name).set(JSON.parse(JSON.stringify(S.docs[name]||{})));if(!S.dirty[name])lsSet(LSK+"-dirty",Object.keys(S.dirty).filter(k=>S.dirty[k]))}
   catch(e){S.dirty[name]=true;if(e&&e.code==="unavailable")setTimeout(()=>flush(name),1500+Math.random()*1000);else toast(e&&e.code==="quota_exceeded"?"Espaço do banco cheio: exporte um backup e apague registros antigos.":"Não consegui salvar na nuvem agora. Seus dados continuam neste aparelho.")}
   finally{S.inflight[name]=false}
@@ -710,6 +710,8 @@ async function supaToken(){
   if(Date.now()>x.exp){try{x=supaKeep(await supaAuth("token?grant_type=refresh_token",{refresh_token:x.rt}))}catch(e){if(navigator.onLine!==false){lsSet(SK,null);S.dbState="login"}return null}}
   return x&&x.at;
 }
+// filtro do próprio usuário: a conta mentora pode ler as linhas dos alunos (Acompanhar), então toda leitura dos próprios dados precisa dizer de quem é
+async function myQ(){if(!S.me){const at=await supaToken();S.me=at&&jwtSub(at)}if(!S.me)throw Object.assign(new Error("sem sessão"),{code:"unauthenticated"});return "&user_id=eq."+S.me}
 async function supaReq(method,path,body,extra){
   const at=await supaToken();if(!at)throw Object.assign(new Error("sem sessão"),{code:"unauthenticated"});
   const r=await fetch(SUPA.url+"/rest/v1/"+path,{method,headers:Object.assign({apikey:SUPA.key,Authorization:"Bearer "+at,"Content-Type":"application/json"},extra||{}),body:body?JSON.stringify(body):undefined});
@@ -722,7 +724,7 @@ function supaDb(){
     doc:path=>({set:data=>supaReq("POST","azimute_docs?on_conflict=user_id,name",{name:path.split("/")[1],data,updated_at:new Date().toISOString()},{Prefer:"resolution=merge-duplicates,return=minimal"})}),
     collection:()=>({onSnapshot:(cb,err)=>{
       let stop=false;
-      const pull=async()=>{if(stop||document.hidden)return;try{const rows=await supaReq("GET","azimute_docs?select=name,data&name=not.like.cf-*");cb({metadata:{fromCache:false},docs:(rows||[]).map(r=>({id:r.name,data:()=>r.data}))})}catch(e){if(e.code==="unauthenticated"){stop=true;render()}else if(S.dbState!=="cloud")err(e)}};
+      const pull=async()=>{if(stop||document.hidden)return;try{const rows=await supaReq("GET","azimute_docs?select=name,data&name=not.like.cf-*"+await myQ());cb({metadata:{fromCache:false},docs:(rows||[]).map(r=>({id:r.name,data:()=>r.data}))})}catch(e){if(e.code==="unauthenticated"){stop=true;render()}else if(S.dbState!=="cloud")err(e)}};
       S.pull=pull;pull();const iv=setInterval(pull,30000);const vis=()=>{if(!document.hidden)pull()};document.addEventListener("visibilitychange",vis);window.addEventListener("focus",vis);window.addEventListener("online",vis);
       return()=>{stop=true;clearInterval(iv);document.removeEventListener("visibilitychange",vis)};
     }})
@@ -1752,7 +1754,7 @@ const IDB=()=>new Promise((ok,no)=>{try{const r=indexedDB.open("azimute-files",1
 async function idbDo(mode,fn){const db=await IDB();return new Promise((ok,no)=>{const t=db.transaction("f",mode),st=t.objectStore("f"),r=fn(st);t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>no(t.error)})}
 async function filePut(id,f){try{await idbDo("readwrite",st=>st.put(f,id))}catch(e){}if(S.acct==="supa")await supaReq("POST","azimute_docs?on_conflict=user_id,name",{name:"cf-"+id,data:f,updated_at:new Date().toISOString()},{Prefer:"resolution=merge-duplicates,return=minimal"})}
 async function fileGet(id){let f=null;try{f=await idbDo("readonly",st=>st.get(id))}catch(e){}
-  if(!f&&S.acct==="supa"){const rows=await supaReq("GET","azimute_docs?select=data&name=eq.cf-"+encodeURIComponent(id));f=rows&&rows[0]&&rows[0].data;if(f)try{await idbDo("readwrite",st=>st.put(f,id))}catch(e){}}return f}
+  if(!f&&S.acct==="supa"){const rows=await supaReq("GET","azimute_docs?select=data&name=eq.cf-"+encodeURIComponent(id)+await myQ());f=rows&&rows[0]&&rows[0].data;if(f)try{await idbDo("readwrite",st=>st.put(f,id))}catch(e){}}return f}
 function b64Blob(f){const bin=atob(f.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:f.mime})}
 function shrinkImg(f){return new Promise(ok=>{if(!/^image\//.test(f.mime)||f.b64.length<600000)return ok(f);const im=new Image();im.onload=()=>{const k=Math.min(1,1800/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);const d=c.toDataURL("image/jpeg",0.8);ok({name:f.name.replace(/\.\w+$/,"")+".jpg",mime:"image/jpeg",b64:d.split(",")[1]})};im.onerror=()=>ok(f);im.src="data:"+f.mime+";base64,"+f.b64})}
 async function corrAttach(f){if(S.fileTarget==="ficha")return fiAttach(f);if(!f||!f.b64){toast("Não consegui ler o arquivo.");return}if(!/^image\/|pdf/.test(f.mime||"")){toast("Use uma foto (JPG, PNG) ou um PDF.");return}
@@ -2642,7 +2644,7 @@ const gateLocal=()=>/^(localhost|127\.0\.0\.1)$/.test(location.hostname)&&!!lsGe
 async function accessCheck(){
   if(!supaOn()||gateLocal()){S.gate="ok";return null}
   const x=supaSess();if(!x){S.gate="login";lsSet(CK,null);return null}
-  try{const at=await supaToken();if(!at){S.gate="login";return null}const uid=jwtSub(at);const ow=lsGet(LSK+"-owner");if(ow&&ow!==uid){S.docs={};S.dirty={};lsSet(LSK,null);lsSet(LSK+"-dirty",null);lsSet(LSK+"-idb",null);try{await idbDo("readwrite",st=>st.delete("__docs"))}catch(e){}}lsSet(LSK+"-owner",uid);
+  try{const at=await supaToken();if(!at){S.gate="login";return null}const uid=jwtSub(at);S.me=uid;const ow=lsGet(LSK+"-owner");if(ow&&ow!==uid){S.docs={};S.dirty={};lsSet(LSK,null);lsSet(LSK+"-dirty",null);lsSet(LSK+"-idb",null);try{await idbDo("readwrite",st=>st.delete("__docs"))}catch(e){}}lsSet(LSK+"-owner",uid);
     let m=await supaReq("GET","azimute_members?select=status,is_mod&user_id=eq."+uid);
     if(!m||!m.length){await supaReq("POST","azimute_members",{email:x.email||""},{Prefer:"return=minimal"});m=[{status:"pending"}]}
     S.isMod=!!m[0].is_mod;lsSet(LSK+"-mod",S.isMod?1:null);
@@ -2664,12 +2666,14 @@ function renderGate(){const m=$("#main");if(!m)return;m.innerHTML=(S.gate==="log
 async function modLoad(){try{S.modL=await supaReq("GET","azimute_members?select=user_id,email,status,is_mod,created_at&order=created_at.desc")||[];S.modErr=null}catch(e){S.modErr=e.message}render()}
 function vMod(){if(!S.isMod)return '<section class="card"><p class="small">Só o moderador vê esta área.</p></section>';S.stuU=null;if(!S.msgs&&!S.msgErr&&!S.msgLd){S.msgLd=1;msgLoad().then(render)}if(!S.modL&&!S.modErr){modLoad();return '<section class="card"><div class="skel" style="height:80px"></div></section>'}
   const L=S.modL||[],cnt=k=>L.filter(x=>x.status===k).length,lab={pending:"Aguardando",approved:"Liberado",blocked:"Bloqueado"},col={pending:"var(--warn)",approved:"var(--ok)",blocked:"var(--bad)"};
-  return '<h2>👥 Alunos e acesso</h2><button class="btn ghost sm" data-act="mais" data-v="tutorial">📖 Como funciona a mentoria</button><section class="card stack"><p class="small muted" style="margin:0">Quem cria conta no Azimute fica aguardando até você liberar. Cada aluno vê só o próprio progresso. Você, como mentor, acompanha a evolução de cada um em 📊 Acompanhar e conversa com ele na mesma tela. Bloquear tira o acesso ao material na próxima vez que a pessoa abrir o app com internet.</p><div class="row" style="gap:6px;flex-wrap:wrap"><span class="chip" style="color:var(--warn)">'+cnt("pending")+' aguardando</span><span class="chip" style="color:var(--ok)">'+cnt("approved")+' liberados</span><span class="chip" style="color:var(--bad)">'+cnt("blocked")+' bloqueados</span><button class="btn sm ghost" data-act="modReload">↻ Atualizar</button></div>'+(S.modErr?'<div class="banner">Não consegui carregar a lista: '+esc(S.modErr)+'</div>':'')+'</section>'+
+  return '<h2>👥 Alunos e acesso</h2><button class="btn ghost sm" data-act="mais" data-v="tutorial">📖 Como funciona a mentoria</button>'+isoCard()+'<section class="card stack"><p class="small muted" style="margin:0">Quem cria conta no Azimute fica aguardando até você liberar. Cada aluno vê só o próprio progresso. Você, como mentor, acompanha a evolução de cada um em 📊 Acompanhar e conversa com ele na mesma tela. Bloquear tira o acesso ao material na próxima vez que a pessoa abrir o app com internet.</p><div class="row" style="gap:6px;flex-wrap:wrap"><span class="chip" style="color:var(--warn)">'+cnt("pending")+' aguardando</span><span class="chip" style="color:var(--ok)">'+cnt("approved")+' liberados</span><span class="chip" style="color:var(--bad)">'+cnt("blocked")+' bloqueados</span><button class="btn sm ghost" data-act="modReload">↻ Atualizar</button></div>'+(S.modErr?'<div class="banner">Não consegui carregar a lista: '+esc(S.modErr)+'</div>':'')+'</section>'+
   '<section class="card"><div class="list">'+(L.length?L.map(u=>'<div class="item"><div class="grow"><div class="t">'+esc(u.email||"(sem e-mail)")+(u.is_mod?' · <b>moderador</b>':'')+'</div><div class="small" style="color:'+col[u.status]+'">'+lab[u.status]+'<span class="muted"> · desde '+esc(String(u.created_at||"").slice(0,10).split("-").reverse().join("/"))+'</span></div></div>'+(u.status==="approved"&&!u.is_mod?(()=>{const n=(S.msgs||[]).filter(m=>m.from_user===u.user_id&&!m.to_user&&!m.read_at).length;return '<button class="btn sm" data-act="stuOpen" data-u="'+esc(u.user_id)+'">📊 Acompanhar'+(n?' · 💬 '+n:'')+'</button>'})():'')+(u.is_mod?'':(u.status!=="approved"?'<button class="btn sm pri" data-act="modSet" data-u="'+esc(u.user_id)+'" data-s="approved">Liberar</button>':'')+(u.status!=="blocked"?'<button class="btn sm danger" data-act="modSet" data-u="'+esc(u.user_id)+'" data-s="blocked">Bloquear</button>':''))+'</div>').join(""):'<div class="item small muted">Ninguém criou conta ainda.</div>')+'</div></section>'}
 const GATE_ACT={
   gateAgain:()=>location.reload(),
   gateOut:()=>{lsSet(SK,null);lsSet(CK,null);lsSet(LSK+"-mod",null);location.reload()},
   modReload:()=>{S.modL=null;S.modErr=null;render()},
+  isoChk:async()=>{S.isoChk=await isoFix(true)||{err:"tente de novo"};render()},
+  isoGo:async()=>{const r=await isoFix(false);S.isoChk=r&&!r.err?Object.assign(r,{done:1}):(r||{err:"tente de novo"});render()},
   modSet:async el=>{const u=el.dataset.u,st=el.dataset.s;try{await supaReq("PATCH","azimute_members?user_id=eq."+u,{status:st,updated_at:new Date().toISOString()},{Prefer:"return=minimal"});const x=(S.modL||[]).find(y=>y.user_id===u);if(x)x.status=st;toast(st==="approved"?"Acesso liberado.":"Acesso bloqueado.");render()}catch(e){toast("Não consegui: "+e.message)}}};
 Object.assign(ACT,GATE_ACT);
 /* ================= mentoria: conta mestre acompanha os alunos e conversa com cada um ================= */
@@ -2688,6 +2692,21 @@ function vMentoria(){if(!S.msgs&&!S.msgErr){msgLoad().then(render);return '<sect
   return '<h2>💬 Mentoria</h2><p class="small muted">Aqui ficam as mensagens, lembretes e sugestões do seu mentor. Mande as suas dúvidas por aqui; só você e o mentor veem esta conversa.</p>'+(S.msgErr?'<div class="banner">Não consegui carregar: '+esc(S.msgErr)+'</div>':'')+msgThread(L,me)+msgForm(["duvida","msg"])+(CFG().tutOk?'':'<button class="btn ghost sm" data-act="mais" data-v="tutorial">📖 Como funciona a mentoria</button>')}
 // mentor: alunos, evolução e conversa
 function modUserMsgs(u){return (S.msgs||[]).filter(m=>m.from_user===u||m.to_user===u)}
+// limpeza única (mentor): tira dos seus documentos o que veio dos alunos pelo vazamento antigo (itens idênticos aos de um aluno)
+async function isoFix(dry){if(S.isoRun)return null;S.isoRun=1;try{const me=S.me||jwtSub(await supaToken());const W=dry?JSON.parse(JSON.stringify(S.docs)):S.docs,myQA=()=>((W.qa||{}).l||[]);const mem=(await supaReq("GET","azimute_members?select=user_id")||[]).map(x=>x.user_id).filter(u=>u&&u!==me);
+  const N=new Set(["qa","qerr","qnote","qed","fc","fclog","erros","prog","days","fey","corr","q"]),ok=k=>N.has(k)||k.startsWith("log-"),J=JSON.stringify,cnt={};let tot=0;
+  const add=(k,n)=>{if(n){cnt[k]=(cnt[k]||0)+n;tot+=n}};
+  for(const u of mem){const rows=await supaReq("GET","azimute_docs?select=name,data&name=not.like.cf-*&user_id=eq."+u)||[];
+    for(const r of rows){const k=r.name,O=r.data,M=W[k];if(!ok(k)||!isObj(O)||!isObj(M))continue;let n=0;
+      if(k==="days"&&isObj(M.d)&&isObj(O.d)){const own=new Set(myQA().map(x=>x[0]+"|"+x[1]));for(const d in M.d){const a=M.d[d],b=O.d[d];if(!isObj(a)||!isObj(b))continue;for(const f of ["qp","ep"]){if(!isObj(a[f])||!isObj(b[f]))continue;for(const q in a[f])if(b[f][q]===a[f][q]&&!own.has(q+"|"+d)){delete a[f][q];n++}}}add(k,n);continue}
+      for(const f in M){const a=M[f],b=O[f];if(f==="del"||f==="v")continue;
+        if(Array.isArray(a)&&Array.isArray(b)){const ids=new Set(b.map(x=>isObj(x)&&x.id?"#"+x.id:J(x))),L=a.filter(x=>!ids.has(isObj(x)&&x.id?"#"+x.id:J(x)));n+=a.length-L.length;M[f]=L}
+        else if(isObj(a)&&isObj(b))for(const x in a){if(isObj(a[x])&&J(a[x])===J(b[x])){if(k==="qerr"&&myQA().some(r=>r[0]===x&&!r[2]))continue;delete a[x];n++}}}
+      add(k,n)}}
+  S.isoRun=0;if(dry)return {tot,cnt};for(const k in cnt)save(k);const c=CFG();c.isoFix={ts:Date.now(),tot,cnt};save("config");S._fcA=null;return {tot,cnt}}catch(e){S.isoRun=0;return {err:e.message}}}
+const ISO_N={qa:"respostas de questões",qerr:"questões erradas",qnote:"observações",qed:"edições de questões",fc:"flashcards",fclog:"histórico de flashcards",erros:"caderno de erros",prog:"progresso dos tópicos",days:"marcações das questões do dia",fey:"fichas",corr:"correções",q:"registros de questões"};
+function isoCard(){const r=S.isoChk;return '<section class="card stack"><b>🔒 Separar dados misturados</b><div class="small muted">Confere se entrou na sua conta algum dado de aluno (respostas, marcações, observações, caderno de erros, estatísticas) e tira só o que for idêntico ao de um aluno. Os dados dos alunos não são alterados.</div>'+(!r?'<div class="row"><button class="btn sm" data-act="isoChk">Conferir</button></div>':r.err?'<div class="small" style="color:var(--bad)">Não consegui conferir: '+esc(r.err)+'</div>':r.done?'<div class="small" style="color:var(--ok)">✓ Separado: '+r.tot+' itens de alunos saíram da sua conta.</div>':!r.tot?'<div class="small" style="color:var(--ok)">✓ Nada misturado na sua conta.</div>':'<div class="small">Encontrei <b>'+r.tot+'</b> itens de alunos na sua conta: '+Object.entries(r.cnt).map(([k,n])=>esc(ISO_N[k]||k)+' '+n).join(" · ")+'.</div><div class="row"><button class="btn sm pri" data-act="isoGo">Separar agora</button></div>')+'</section>'}
+
 async function stuDocs(u){const T=today(),ms=[0,1,2].map(i=>{const d=new Date(T+"T12:00");d.setMonth(d.getMonth()-i);return "log-"+d.toISOString().slice(0,7)});
   const r=await supaReq("GET","azimute_docs?select=name,data,updated_at&user_id=eq."+u+"&name=in.("+["prog","qa","fclog","config"].concat(ms).join(",")+")")||[];const o={};r.forEach(x=>o[x.name]=x);return o}
 function stuSummary(o){const T=today(),day=n=>addD(T,-n),pg=(o.prog&&o.prog.data&&o.prog.data.t)||{},cont=D.topics.filter(t=>t.c&&!t.dup);

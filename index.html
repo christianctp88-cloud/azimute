@@ -2202,7 +2202,7 @@ const ACT={
   grupoAdd:()=>{const r={id:uid(),date:$("#gD").value||nextSat(),oral:$("#gO").value.trim(),disc:$("#gDi").value.trim(),notas:$("#gN").value.trim()};if(!r.oral&&!r.disc){toast("Escreva pelo menos um tema.");return}REC("grupo").push(r);save("grupo");toast("Semana salva.");render()},
   corrGo:async el=>{const r={id:uid(),date:today(),tipo:$("#cT").value,m:$("#cM").value,e:$("#cE").value.trim(),r:$("#cR").value.trim()};if(!r.e){toast("Escreva o enunciado ou tema.");return}
     const F=S.corrFile;if(F){r.f={name:F.name,mime:F.mime,kb:Math.round(F.b64.length*0.75/1024)};try{await filePut(r.id,F)}catch(e){toast("O arquivo ficou só neste aparelho (sem conexão com a nuvem).")}}
-    S.corrFile=null;S.cd=null;REC("corr").push(r);save("corr");$("#cE")&&($("#cE").dataset.orig=$("#cE").value);$("#cR")&&($("#cR").dataset.orig=$("#cR").value);if(el&&el.dataset.ai==="g"){pageOpen(corrPage(r));corrGem(r)}else{render();corrSend(r)}},
+    S.corrFile=null;S.cd=null;REC("corr").push(r);save("corr");$("#cE")&&($("#cE").dataset.orig=$("#cE").value);$("#cR")&&($("#cR").dataset.orig=$("#cR").value);["#cE","#cR"].forEach(q=>{const ta=$(q);if(ta&&ta.dataset.dk)draftSet(ta.dataset.dk,"","")});if(el&&el.dataset.ai==="g"){pageOpen(corrPage(r));corrGem(r)}else{render();corrSend(r)}},
   corrPick:()=>{S.fileTarget="corr";AB&&AB.pickBinary&&AB.pickBinary()},corrUnpick:()=>{S.corrFile=null;render()},
   corrSend:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);x&&corrSend(x)},corrView:el=>{const x=REC("corr").find(r=>r.id===el.dataset.id);x&&corrView(x)},
   maisSub:el=>{S.view="mais";S.maisSub=el.dataset.v;render()},
@@ -2609,12 +2609,12 @@ function pomoBrkShow(){const t=TM();if(!t.brk)return;let m=$("#pomoBrk");if(!m){
 const RICH_IDS=new Set(["fiTx","cadNota","feyTxt","cR","fyCorr","fyModelo","crCorr","crModelo","fcF","fcV","memImg"]);
 const fcH=x=>isRich(x)?sanHTML(x):esc(x);
 function richOk(ta){return ta.matches('[data-inp="qNote"]')||RICH_IDS.has(ta.id)||ta.hasAttribute("data-rich")}
-const RICH_TAGS=new Set(["B","STRONG","I","EM","U","S","STRIKE","BR","DIV","P","SPAN","FONT","UL","OL","LI","MARK","H3","H4","BLOCKQUOTE"]),RICH_CSS=/^(color|background-color|font-size|font-weight|font-style|text-decoration|text-decoration-line|text-transform)$/;
+const RICH_TAGS=new Set(["B","STRONG","I","EM","U","S","STRIKE","BR","DIV","P","SPAN","FONT","UL","OL","LI","MARK","H3","H4","BLOCKQUOTE"]),RICH_CSS=/^(color|background-color|font-size|font-weight|font-style|text-decoration|text-decoration-line|text-transform|text-align)$/;
 function sanHTML(h){const d=new DOMParser().parseFromString("<div>"+(h||"")+"</div>","text/html"),out=document.createElement("div");
   const walk=(src,dst)=>{for(const n of [...src.childNodes]){if(n.nodeType===3){dst.appendChild(document.createTextNode(n.nodeValue));continue}if(n.nodeType!==1)continue;
     if(n.tagName==="IMG"){const f=n.getAttribute("data-fid");if(/^im-[\w-]{4,60}$/.test(f||"")){const e=document.createElement("img");e.setAttribute("data-fid",f);e.className="rImg";e.alt="imagem";dst.appendChild(e)}continue}if(!RICH_TAGS.has(n.tagName)){walk(n,dst);continue}const e=document.createElement(n.tagName==="FONT"?"span":n.tagName.toLowerCase());
     const st=[];(n.getAttribute("style")||"").split(";").forEach(p=>{const i=p.indexOf(":");if(i<0)return;const k=p.slice(0,i).trim().toLowerCase(),v=p.slice(i+1).trim();if(RICH_CSS.test(k)&&!/url|expression|[<>]/i.test(v))st.push(k+":"+v)});
-    if(n.tagName==="FONT"){const c=n.getAttribute("color"),z=n.getAttribute("size");if(c&&/^#?[\w]+$/.test(c))st.push("color:"+c);if(z)st.push("font-size:"+({1:"x-small",2:"small",3:"medium",4:"large",5:"x-large",6:"xx-large",7:"xxx-large"}[z]||"medium"))}
+    {const al=(n.getAttribute("align")||"").toLowerCase();if(/^(left|right|center|justify)$/.test(al)&&!st.some(x=>x.startsWith("text-align")))st.push("text-align:"+al)}if(n.tagName==="FONT"){const c=n.getAttribute("color"),z=n.getAttribute("size");if(c&&/^#?[\w]+$/.test(c))st.push("color:"+c);if(z)st.push("font-size:"+({1:"x-small",2:"small",3:"medium",4:"large",5:"x-large",6:"xx-large",7:"xxx-large"}[z]||"medium"))}
     if(st.length)e.setAttribute("style",st.join(";"));walk(n,e);dst.appendChild(e)}};
   walk(d.body.firstChild||d.body,out);return out.innerHTML}
 function isRich(t){return /<\/?(b|i|u|s|strong|em|span|div|br|p|font|ul|ol|li|mark|img)\b/i.test(t||"")}
@@ -2633,7 +2633,7 @@ async function imgHydrate(root){for(const im of (root||document).querySelectorAl
 function richShow(t){t=t||"";return isRich(t)?'<div class="rShow">'+sanHTML(t)+'</div>':'<div class="rShow" style="white-space:pre-wrap">'+esc(t)+'</div>'}
 const RCOL=[["#c0392b","Vermelho"],["#1f5fbf","Azul"],["#1e7d4f","Verde"],["#c46a00","Laranja"],["#7a3ea8","Roxo"]],RHI=[["#fff3a3","Amarelo"],["#cdf3c9","Verde-claro"],["#cfe3ff","Azul-claro"],["#ffd6e7","Rosa"]];
 function richBar(){return '<div class="rTb" role="toolbar" aria-label="Formatação">'+
-  [["bold","<b>N</b>","Negrito"],["italic","<i>I</i>","Itálico"],["underline","<u>S</u>","Sublinhado"],["strikeThrough","<s>T</s>","Tachado"],["up","AA","MAIÚSCULAS"],["low","aa","minúsculas"],["insertUnorderedList","•","Lista"],["insertOrderedList","1.","Lista numerada"]].map(b=>'<button type="button" data-rc="'+b[0]+'" title="'+b[2]+'" aria-label="'+b[2]+'">'+b[1]+'</button>').join("")+
+  [["bold","<b>N</b>","Negrito"],["italic","<i>I</i>","Itálico"],["underline","<u>S</u>","Sublinhado"],["strikeThrough","<s>T</s>","Tachado"],["up","AA","MAIÚSCULAS"],["low","aa","minúsculas"],["insertUnorderedList","•","Lista"],["insertOrderedList","1.","Lista numerada"],["justifyLeft","⇤","Alinhar à esquerda"],["justifyCenter","↔","Centralizar"],["justifyRight","⇥","Alinhar à direita"],["justifyFull","☰","Justificar"]].map(b=>'<button type="button" data-rc="'+b[0]+'" title="'+b[2]+'" aria-label="'+b[2]+'">'+b[1]+'</button>').join("")+
   '<select data-rs="size" title="Tamanho da letra" aria-label="Tamanho da letra"><option value="">Tamanho</option><option value="2">Pequena</option><option value="3">Normal</option><option value="5">Grande</option><option value="6">Enorme</option></select>'+
   RCOL.map(c=>'<button type="button" data-rcol="'+c[0]+'" title="Letra '+c[1]+'" aria-label="Letra '+c[1]+'" class="rSw" style="color:'+c[0]+'">A</button>').join("")+
   RHI.map(c=>'<button type="button" data-rhi="'+c[0]+'" title="Destacar '+c[1]+'" aria-label="Destacar '+c[1]+'" class="rSw" style="background:'+c[0]+'">✎</button>').join("")+
